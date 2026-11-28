@@ -54,6 +54,7 @@ Possible actions and their fields:
 - {{"action":"window","mode":"show_desktop|switch|minimize|maximize|task_view"}}
 - {{"action":"close_app","app":"<app name in English, e.g. chrome, notepad, word, whatsapp>"}}   (band karo an APP, not the laptop)
 - {{"action":"theme","mode":"dark|light"}}   (Windows dark mode / light mode)
+- {{"action":"git_push","project":"<project name the user said, e.g. huzaifa, online academy; empty if not said>","message":"<commit message if the user said one, else empty>"}}   (push / upload code to GitHub)
 - {{"action":"screen_ask","question":"<the question about what is on screen>"}}   ("screen par kya hai", "ye error kya hai", "screen dekh kar batao", "is page ka khulasa")
 - {{"action":"screen_task","task":"<the multi-step task, clear, in English>"}}   (do something INSIDE an open app/website by looking at the screen and clicking/typing, usually when the user says "screen dekh kar ... karo"; never for things another action can do directly)
 - {{"action":"recall","query":"<the user's question>"}}   (questions about the user's OWN life or things they told you before: "meri chabi kahan hai", "mera naam kya hai", "mujhe kya pasand hai", "kya yaad hai")
@@ -89,6 +90,8 @@ Examples (user -> JSON):
 - "google se pata karo youtube ke liye animation kaise banti hai" -> {{"action":"ask","question":"youtube videos ke liye animation kaise banate hain","web":true,"reply":"Theek hai."}}
 - "aaj dollar ka rate kya hai" -> {{"action":"ask","question":"aaj Pakistan mein dollar ka rate kya hai","web":true,"reply":"Theek hai."}}
 - "google par cricket score kholo" -> {{"action":"google_search","query":"cricket score","reply":"Theek hai."}}
+- "mera huzaifa ka code push kar do" -> {{"action":"git_push","project":"huzaifa","message":"","reply":"Theek hai."}}
+- "online academy ka code github par daal do" -> {{"action":"git_push","project":"online academy","message":"","reply":"Theek hai."}}
 - "screen par ye error kya hai" -> {{"action":"screen_ask","question":"ye error kya hai aur kaise theek hoga","reply":"Theek hai."}}
 - "screen dekh kar youtube par naat search karo" -> {{"action":"screen_task","task":"in the open browser, search YouTube for naat","reply":"Theek hai."}}
 - "meri bike ki chabi kahan hai" -> {{"action":"recall","query":"meri bike ki chabi kahan hai","reply":"Theek hai."}}
@@ -138,6 +141,8 @@ KEYWORD_ACTIONS = [
     ("whatsapp_message", ["message", "msg", "ko bolo", "ko kaho", "ko keh do", "ko likho", "ko bata do",
                           "میسج", "میسیج", "کو بولو", "کو کہو", "کو کہہ دو", "کو لکھو", "کو بتا دو"]),
     ("whatsapp_call", ["call", "کال"]),
+    ("git_push", ["code push", "push kar", "push kr", "push karo", "github par daal", "github pe daal", "پش کر",
+                  "پش کرو"]),
     ("brightness", ["brightness", "roshni", "روشنی", "برائٹنس"]),  # volume se pehle: "screen ki roshni"
     ("volume", ["awaaz", "aawaz", "awaz", "volume", "آواز", "والیوم"]),
     # "resume wali file dhoondo" file dhoondna rahe, sawal (ask) nahi: is liye ask se pehle

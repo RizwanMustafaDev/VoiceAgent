@@ -103,7 +103,7 @@ from huzaifa.wakeword import WAKE_MODEL_FILE, LocalWakeWord, load_wake_word  # n
 # confirm(), _ask_yes_no(), is_clear_yes(), YES_WORDS, YES_EXTRA_WORDS, NO_WORDS aur CONFIRM_TIMEOUT ab
 # huzaifa/confirm.py mein. Wahan _CONFIRMING (tts) aur recognizer (speech) wahi EK EK object hain.
 from huzaifa.confirm import (CONFIRM_TIMEOUT, NO_WORDS, YES_EXTRA_WORDS, YES_WORDS,  # noqa: E402, F401
-                             _ask_yes_no, confirm, is_clear_yes)
+                             _ask_yes_no, confirm, is_clear_yes, set_typed_mode)
 
 
 # ----------------------------------------------------------------- dimagh (Ollama)
@@ -243,6 +243,9 @@ from huzaifa.actions.laptop import (battery, brightness, close_app, find_file, o
 # Yaaddasht: sirf laptop par (%LOCALAPPDATA%\Huzaifa\memory.json); yaad/bhool wali commands bina AI ke
 # Screen dekh kar: sawal (screen_ask) aur qadam ba qadam kaam (screen_task); har session pehli dafa ijazat
 from huzaifa.actions import screen as screen_agent  # noqa: E402
+
+# Code push (GitHub): pehle hifazati jaanch, masla ho to batao + poocho "theek karun?", phir tasdeeq ke baad push
+from huzaifa.actions.git_push import git_push  # noqa: E402
 from huzaifa.actions.memory import add_many, forget, memory_items, memory_plan, recall, remember  # noqa: E402
 
 
@@ -326,7 +329,7 @@ ALLOWED_ACTIONS = {
     "youtube", "volume", "media", "screenshot", "power", "reminder", "weather", "coding_task",
     "type_text", "time", "exit", "save_contact", "delete_contact", "chat", "ask", "build",
     "open_folder", "find_file", "settings", "brightness", "battery", "window", "close_app", "theme",
-    "remember", "recall", "forget", "screen_ask", "screen_task",
+    "remember", "recall", "forget", "screen_ask", "screen_task", "git_push",
 }
 
 
@@ -462,6 +465,8 @@ def run(command: str) -> bool:
             screen_agent.screen_ask(plan.get("question", ""), command)
         elif action == "screen_task":
             screen_agent.screen_task(plan.get("task", ""), command)
+        elif action == "git_push":
+            git_push(plan.get("project", ""), plan.get("message", ""))
         elif action == "chat" and not reply:
             speak("Ji?")
     except Exception as e:
@@ -587,8 +592,12 @@ def main():
     while True:
         typed = ui_server.next_command()  # interface mein likhi command: naam ki zaroorat nahi, wohi run() raasta
         if typed:
-            if not run(typed):
-                break
+            set_typed_mode(True)  # haan/nahi ka jawab bhi interface se likha hua (mic nahi)
+            try:
+                if not run(typed):
+                    break
+            finally:
+                set_typed_mode(False)
             continue
         if ui_server.mic_muted.is_set():  # interface se mic band: sunna nahi, sirf likhi command ka intezar
             ui_server.state("muted")  # likhi command ke jawab ke baad bhi "mic band" dikhe (wohi haalat ho to kuch nahi)
