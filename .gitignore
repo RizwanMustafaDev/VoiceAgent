@@ -1,0 +1,37 @@
+# --- Niji data: kabhi GitHub par nahi ---
+contacts.json
+contacts.kharab_*.json
+contacts.json.tmp
+reminders.json
+reminders.kharab_*.json
+reminders.json.tmp
+logs/
+# Aap ki awaaz ki recordings, wake word models aur training data
+wakeword_data/
+*.npz
+*.onnx
+*.tflite
+# WhatsApp call button ki tasveerein (aap ki screen se); sirf hidayat wali file jati hai
+images/*
+!images/PUT_CALL_BUTTON_IMAGES_HERE.txt
+
+# --- Secrets (Gemini key sirf Windows environment variable mein rehti hai) ---
+.env
+*.env
+*.local.env
+*.key
+*.pem
+
+# --- Aider / coding agent ki history ---
+.aider*
+
+# --- Python aur aam faltu files ---
+__pycache__/
+*.py[cod]
+*.tmp
+.venv/
+venv/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

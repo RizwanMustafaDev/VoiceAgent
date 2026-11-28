@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ur" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate"><!-- Edge/Chrome Urdu ko angrezi mein translate na karein -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huzaifa</title>
+<style>
+  :root {
+    --bg: #04080f;
+    --panel: rgba(12, 22, 38, 0.72);
+    --panel-edge: rgba(90, 170, 255, 0.18);
+    --text: #dbe7f5;
+    --muted: #7d93ad;
+    --accent: #38bdf8;           /* JS state ke mutabiq badalta hai */
+    --c-memory: #22d3ee;
+    --c-skills: #4ade80;
+    --c-character: #f472b6;
+    --c-settings: #a5b4fc;
+    --ur-font: "Urdu Typesetting", "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  body::before {               /* halki grid aur roshni: static, is liye sasti */
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse at 50% 45%, rgba(56, 189, 248, 0.10), transparent 60%),
+      linear-gradient(rgba(80, 140, 220, 0.05) 1px, transparent 1px) 0 0 / 44px 44px,
+      linear-gradient(90deg, rgba(80, 140, 220, 0.05) 1px, transparent 1px) 0 0 / 44px 44px;
+  }
+  .app { position: relative; height: 100%; display: grid;
+    grid-template-rows: 56px 1fr 84px; grid-template-columns: 250px 1fr 360px;
+    grid-template-areas: "top top top" "mods core chat" "bar bar bar"; gap: 0 18px; padding: 0 18px; }
+
+  /* ---------- top ---------- */
+  .top { grid-area: top; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--panel-edge); }
+  .brand { display: flex; align-items: center; gap: 12px; letter-spacing: 0.32em; font-weight: 700; font-size: 15px; }
+  .brand .ur { letter-spacing: 0; font-family: var(--ur-font); font-size: 22px; font-weight: 400; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent); transition: background .3s, box-shadow .3s; }
+  .chips { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
+  .chip { border: 1px solid var(--panel-edge); padding: 4px 10px; border-radius: 999px; background: var(--panel); }
+  .chip.demo { color: #fbbf24; border-color: rgba(251, 191, 36, .4); display: none; }
+
+  /* ---------- modules ---------- */
+  .mods { grid-area: mods; display: flex; flex-direction: column; justify-content: center; gap: 22px; z-index: 2; }
+  .mod { --c: var(--c-memory); display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    padding: 12px 14px; border-radius: 10px; cursor: pointer; color: var(--text);
+    background: var(--panel); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+    transition: transform .15s ease, border-color .15s; }
+  .mod:hover, .mod:focus-visible { transform: translateX(4px); border-color: var(--c); outline: none; }
+  .mod.active { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
+  .mod svg { width: 26px; height: 26px; flex: none; stroke: var(--c); }
+  .mod b { display: block; font-size: 12px; letter-spacing: .18em; }
+  .mod small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 2px; }
+  .mod[data-mod="skills"] { --c: var(--c-skills); }
+  .mod[data-mod="character"] { --c: var(--c-character); }
+  .mod[data-mod="settings"] { --c: var(--c-settings); }
+
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  svg.wires path { fill: none; stroke-width: 1.6; stroke-dasharray: 6 10; opacity: .75;
+    animation: flow 1.6s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -32; } }
+
+  /* ---------- core ---------- */
+  .core { grid-area: core; position: relative; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; min-width: 0; z-index: 2; }
+  .orb-wrap { position: relative; width: min(100%, 520px); aspect-ratio: 1; }
+  canvas#orb { width: 100%; height: 100%; display: block; }
+  .state { margin-top: -18px; display: flex; align-items: center; gap: 10px; font-size: 13px;
+    letter-spacing: .2em; text-transform: uppercase; color: var(--accent); transition: color .3s; }
+  .state .ur { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .caption { margin-top: 10px; min-height: 2.4em; max-width: 92%; text-align: center; font-size: 17px; color: var(--text); }
+
+  /* ---------- chat ---------- */
+  .side { grid-area: chat; position: relative; display: flex; flex-direction: column; min-height: 0; padding: 16px 0; z-index: 2; }
+  .side h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: .25em; color: var(--muted); font-weight: 600; }
+  .chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px;
+    scrollbar-width: thin; scrollbar-color: #1e3a5f transparent; }
+  .msg { max-width: 88%; padding: 9px 12px; border-radius: 12px; background: var(--panel);
+    border: 1px solid var(--panel-edge); animation: pop .18s ease-out; overflow-wrap: anywhere; }
+  .msg .who { display: block; font-size: 11px; letter-spacing: .15em; color: var(--muted); margin-bottom: 2px; }
+  .msg.me { align-self: flex-end; border-color: rgba(52, 211, 153, .35); }
+  .msg.hz { align-self: flex-start; border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .msg.sys { align-self: center; max-width: 100%; background: transparent; border-style: dashed; color: var(--muted); font-size: 12px; }
+  .ur-text { font-family: var(--ur-font); font-size: 1.45em; line-height: 1.55; }
+  .msg .txt { white-space: pre-wrap; }
+  .msg .code { position: relative; margin: 8px 0; }
+  .msg pre { margin: 0; padding: 10px 12px; border-radius: 8px; background: #020814; border: 1px solid var(--panel-edge);
+    overflow-x: auto; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre; direction: ltr; text-align: left; }
+  .msg .copy { position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 2px 8px; border-radius: 6px; cursor: pointer;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--panel-edge); }
+  .msg .copy:hover { color: var(--text); }
+  .msg .links { margin-top: 8px; display: grid; gap: 4px; font-size: 12.5px; }
+  .msg .links a { color: var(--accent); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg .links a:hover { text-decoration: underline; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
+
+  .drawer { position: absolute; inset: 16px 0; background: rgba(6, 14, 26, .96); border: 1px solid var(--panel-edge);
+    border-radius: 12px; padding: 16px; transform: translateX(105%); transition: transform .22s ease; overflow-y: auto; }
+  .drawer.open { transform: none; }
+  .drawer h3 { margin: 0 0 4px; letter-spacing: .2em; font-size: 13px; }
+  .drawer .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .drawer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .drawer li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--panel-edge); }
+  .drawer li span:last-child { color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid; }
+  .tag.off { color: #4ade80; border-color: rgba(74, 222, 128, .4); }
+  .tag.ai { color: #93c5fd; border-color: rgba(147, 197, 253, .4); }
+  .drawer .close { position: absolute; top: 10px; right: 10px; background: none; border: 0; color: var(--muted);
+    font-size: 20px; cursor: pointer; }
+  .note { margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .memadd { margin-top: 14px; display: grid; gap: 8px; }
+  .memadd textarea { width: 100%; min-height: 130px; resize: vertical; box-sizing: border-box; padding: 10px; border-radius: 8px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--panel-edge); font: inherit; font-size: 13px; unicode-bidi: plaintext; }
+  .memadd .btn { justify-self: end; }
+
+  /* ---------- bar ---------- */
+  .bar { grid-area: bar; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--panel-edge); }
+  .mic { width: 56px; height: 56px; flex: none; border-radius: 50%; border: 1px solid var(--accent); cursor: pointer;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%);
+    display: grid; place-items: center; transition: transform .12s, border-color .3s; }
+  .mic:active { transform: scale(.94); }
+  .mic svg { width: 24px; height: 24px; stroke: var(--text); }
+  .mic.muted { border-color: #64748b; background: none; }
+  .mic.muted svg { stroke: #64748b; }
+  .input { flex: 1; display: flex; align-items: center; background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 12px; padding: 0 6px 0 14px; height: 48px; }
+  .input input { flex: 1; background: none; border: 0; color: var(--text); font: inherit; font-size: 15px; outline: none; unicode-bidi: plaintext; }
+  .input input::placeholder { color: #4f6680; }
+  .btn { height: 38px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--panel-edge); cursor: pointer;
+    background: rgba(56, 189, 248, .12); color: var(--text); font: inherit; letter-spacing: .08em; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.stop { background: rgba(244, 63, 94, .12); border-color: rgba(244, 63, 94, .45); color: #fecdd3; letter-spacing: .2em; }
+  .toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: #0b1626; border: 1px solid var(--panel-edge); padding: 8px 14px; border-radius: 10px;
+    transition: opacity .2s, transform .2s; pointer-events: none; z-index: 9; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+
+  @media (max-width: 1000px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr 240px 84px;
+      grid-template-areas: "top" "mods" "core" "chat" "bar"; }
+    .mods { flex-direction: row; flex-wrap: wrap; gap: 10px; padding-top: 10px; }
+    .mod { width: calc(50% - 5px); }
+    svg.wires { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    svg.wires path { animation: none; }
+    .msg, .drawer, .mod { animation: none; transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="dot" id="dot"></span>HUZAIFA</div>
+    <div class="chips">
+      <span class="chip demo" id="demoChip">DEMO</span>
+      <span class="chip" id="brainChip">AI: Ollama</span>
+      <span class="chip" id="clock">--:--</span>
+    </div>
+  </header>
+
+  <nav class="mods" id="mods" aria-label="Modules">
+    <button class="mod" data-mod="memory"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6"><path d="M9 3a3 3 0 0 0-3 3v1a3 3 0 0 0-2 5 3 3 0 0 0 2 5v1a3 3 0 0 0 6 0V3.5"/><path d="M15 3a3 3 0 0 1 3 3v1a3 3 0 0 1 2 5 3 3 0 0 1-2 5v1a3 3 0 0 1-6 0"/></svg><span><b>MEMORY</b><small>Yaaddasht</small></span></button>
+    <button class="mod" data-mod="skills"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span><b>SKILLS</b><small>Salahiyatein</small></span></button>
+    <button class="mod" data-mod="character"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span><b>CHARACTER</b><small>Shakhsiyat</small></span></button>
+    <button class="mod" data-mod="settings"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span><b>SETTINGS</b><small>Tarteebaat</small></span></button>
+  </nav>
+
+  <main class="core">
+    <div class="orb-wrap"><canvas id="orb" aria-hidden="true"></canvas></div>
+    <div class="state" id="state"><span id="stateEn">TAYYAR</span><span class="ur" id="stateUr">naam lein ya likhein</span></div>
+    <div class="caption" id="caption" dir="auto"></div>
+  </main>
+
+  <aside class="side">
+    <h2>GUFTAGU</h2>
+    <div class="chat" id="chat" aria-live="polite"></div>
+    <section class="drawer" id="drawer" aria-hidden="true">
+      <button class="close" id="drawerClose" aria-label="Band karo">×</button>
+      <div id="drawerBody"></div>
+    </section>
+  </aside>
+
+  <footer class="bar">
+    <button class="mic" id="mic" aria-label="Mic on/off"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <div class="input"><input id="cmd" type="text" placeholder="Command likhein… (jaise: youtube kholo)" autocomplete="off" dir="auto"><button class="btn" id="send">BHEJO</button></div>
+    <button class="btn stop" id="stop">ROKO</button>
+  </footer>
+  <svg class="wires" id="wires" aria-hidden="true"></svg>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// ------------------------------------------------------------ haalat (state)
+const STATES = {
+  idle:      { en: "TAYYAR",         ur: "naam lein ya likhein", color: "#38bdf8" },
+  listening: { en: "SUN RAHA HOON",  ur: "boliye…",              color: "#34d399" },
+  thinking:  { en: "SOCH RAHA HOON", ur: "ek lamha…",            color: "#fbbf24" },
+  speaking:  { en: "BOL RAHA HOON",  ur: "",                     color: "#fb923c" },
+  offline:   { en: "BAND",           ur: "Huzaifa se rabta nahi", color: "#f43f5e" },
+  muted:     { en: "MIC BAND",       ur: "sirf likhi command",   color: "#64748b" },
+};
+const $ = (id) => document.getElementById(id);
+const URDU = /[؀-ۿ]/;
+let state = "idle";
+
+function setState(name, caption) {
+  const s = STATES[name] || STATES.idle;
+  state = name in STATES ? name : "idle";
+  document.documentElement.style.setProperty("--accent", s.color);
+  $("stateEn").textContent = s.en;
+  $("stateUr").textContent = s.ur;
+  if (caption !== undefined) setCaption(caption);
+  orb.setColor(s.color);
+}
+function setCaption(text) {
+  const el = $("caption");
+  el.textContent = text || "";
+  el.classList.toggle("ur-text", URDU.test(text || ""));
+}
+function addCode(m, code) {                // ``` wala code: alag dabba + Copy button
+  const box = document.createElement("div"); box.className = "code";
+  const pre = document.createElement("pre"); pre.textContent = code.replace(/^\w*\n/, "").replace(/\n$/, "");
+  const b = document.createElement("button"); b.className = "copy"; b.textContent = "Copy";
+  b.onclick = () => navigator.clipboard.writeText(pre.textContent).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200); }, () => {});
+  box.append(pre, b); m.appendChild(box);
+}
+function addMessage(who, text, links) {   // who: "me" | "hz" | "sys"
+  const chat = $("chat");
+  const m = document.createElement("div");
+  m.className = "msg " + who;
+  if (who !== "sys") {
+    const w = document.createElement("span");
+    w.className = "who"; w.textContent = who === "me" ? "AAP" : "HUZAIFA";
+    m.appendChild(w);
+  }
+  String(text).split("```").forEach((part, i) => {   // taaq hisse = code; sab textContent: koi HTML nahi chalta
+    if (i % 2) return addCode(m, part);
+    if (!part.trim()) return;
+    const t = document.createElement("span");
+    t.dir = "auto"; t.textContent = part.replace(/^\n+|\n+$/g, "");
+    t.className = "txt" + (URDU.test(part) ? " ur-text" : "");
+    m.appendChild(t);
+  });
+  if (Array.isArray(links) && links.length) {
+    const box = document.createElement("div"); box.className = "links";
+    for (const l of links.slice(0, 8)) {
+      if (!l || typeof l.url !== "string" || !/^https?:\/\//i.test(l.url)) continue;   // sirf web links
+      const a = document.createElement("a");
+      a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = "🔗 " + (l.title || l.url); a.title = l.url;
+      box.appendChild(a);
+    }
+    m.appendChild(box);
+  }
+  chat.appendChild(m);
+  while (chat.children.length > 80) chat.firstChild.remove();   // purani baatein hata do: hamesha halka
+  chat.scrollTop = chat.scrollHeight;
+}
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ------------------------------------------------------------ core (canvas): sirf jab tab nazar aa raha ho
+const orb = (() => {
+  const cv = $("orb"), ctx = cv.getContext("2d");
+  let w = 0, h = 0, dpr = 1, color = "#38bdf8", rgb = [56, 189, 248], amp = 0, t0 = performance.now();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const parts = Array.from({ length: 48 }, (_, i) => ({ a: (i / 48) * Math.PI * 2, r: 1.15 + Math.random() * 0.5,
+    s: 0.15 + Math.random() * 0.35, z: Math.random() }));
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const b = cv.getBoundingClientRect(); w = b.width; h = b.height;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function hex(c) { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  const rgba = (a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+  function frame(now) {
+    const t = (now - t0) / 1000, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.2;
+    const speed = reduce ? 0.25 : 1;
+    let target = 0;
+    if (state === "speaking") target = 0.55 + 0.45 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1));
+    else if (state === "listening") target = 0.25 + 0.15 * Math.sin(t * 4);
+    amp += (target - amp) * 0.15;
+    ctx.clearRect(0, 0, w, h);
+    // roshni
+    const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 2.4);
+    g.addColorStop(0, rgba(0.35)); g.addColorStop(0.45, rgba(0.08)); g.addColorStop(1, rgba(0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // ghoomte hue chhalle
+    const rings = [[1.55, 0.18, 3, 0.9], [1.85, -0.11, 5, 0.55], [2.15, 0.07, 2, 0.35]];
+    const spin = state === "thinking" ? 3.2 : 1;
+    for (const [rr, sp, segs, al] of rings) {
+      ctx.strokeStyle = rgba(al); ctx.lineWidth = rr === 1.55 ? 2 : 1.2;
+      for (let i = 0; i < segs; i++) {
+        const a = t * sp * spin * speed + (i / segs) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(cx, cy, R * rr, a, a + (Math.PI * 2 / segs) * 0.6); ctx.stroke();
+      }
+    }
+    // bolte waqt lehrein
+    if (amp > 0.05) {
+      ctx.strokeStyle = rgba(0.85); ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i < 72; i++) {
+        const a = (i / 72) * Math.PI * 2, n = 0.5 + 0.5 * Math.sin(i * 1.7 + t * 9) * Math.cos(i * 0.6 - t * 5);
+        const r1 = R * 1.12, r2 = r1 + R * 0.38 * amp * n;
+        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      }
+      ctx.stroke();
+    }
+    // zarre
+    for (const p of parts) {
+      const a = p.a + t * p.s * speed * (state === "thinking" ? 2.5 : 1);
+      const r = R * p.r * (1 + amp * 0.15);
+      ctx.fillStyle = rgba(0.25 + p.z * 0.5);
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.92, 1 + p.z * 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    // dil (core)
+    const breathe = 1 + (state === "idle" ? 0.03 * Math.sin(t * 1.3) : 0) + amp * 0.12;
+    const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * breathe);
+    cg.addColorStop(0, "rgba(255,255,255,0.95)"); cg.addColorStop(0.25, rgba(0.9));
+    cg.addColorStop(0.7, rgba(0.25)); cg.addColorStop(1, rgba(0));
+    ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(cx, cy, R * breathe, 0, Math.PI * 2); ctx.fill();
+    raf = document.hidden ? 0 : requestAnimationFrame(frame);
+  }
+  let raf = 0;
+  new ResizeObserver(() => { resize(); wires(); }).observe(cv);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !raf) raf = requestAnimationFrame(frame); });
+  resize(); raf = requestAnimationFrame(frame);
+  return { setColor(c) { color = c; rgb = hex(c); } };
+})();
+
+// ------------------------------------------------------------ modules se core tak taar (SVG)
+function wires() {
+  const svg = $("wires"), app = $("app").getBoundingClientRect(), core = $("orb").getBoundingClientRect();
+  if (!core.width || getComputedStyle(svg).display === "none") return;
+  const tx = core.left + core.width * 0.3 - app.left, ty = core.top + core.height / 2 - app.top;
+  const colors = { memory: "var(--c-memory)", skills: "var(--c-skills)", character: "var(--c-character)", settings: "var(--c-settings)" };
+  svg.innerHTML = "";
+  document.querySelectorAll(".mod").forEach((m, i) => {
+    const b = m.getBoundingClientRect(), sx = b.right - app.left, sy = b.top + b.height / 2 - app.top;
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const mx = sx + (tx - sx) * 0.5, y2 = ty + (i - 1.5) * 10;
+    p.setAttribute("d", `M${sx},${sy} C${mx},${sy} ${mx},${y2} ${tx},${y2}`);
+    p.setAttribute("stroke", colors[m.dataset.mod]);
+    svg.appendChild(p);
+  });
+}
+addEventListener("resize", wires);
+
+// ------------------------------------------------------------ module ki tafseel (drawer)
+const MEMORY_NOTE = "Sirf is laptop par mehfooz, kahin nahi jati. Kahein: \"yaad rakho ke …\", \"kya yaad hai?\", \"… wali baat bhool jao\".";
+let openKey = null;   // khula hua drawer (yaaddasht badle to dobara dikhane ke liye)
+const MODULES = {
+  memory: { t: "MEMORY", ur: "Yaaddasht", items: [["Abhi kuch yaad nahi", ""]],
+    note: MEMORY_NOTE },
+  skills: { t: "SKILLS", ur: "Salahiyatein", items: [
+      ["WhatsApp kholna", "off"], ["Chrome / Notepad kholna", "off"], ["YouTube kholna", "off"], ["Laptop lock", "off"],
+      ["Yaaddasht (yaad rakhna / poochna / bhoolna)", "off"], ["Battery / brightness / desktop / dark mode", "off"], ["Downloads / screenshot", "off"],
+      ["Folder / file dhoondna", "ai"], ["Screen dekh kar jawab / kaam", "ai"], ["Settings / app band karna / sleep", "ai"],
+      ["WhatsApp message / call", "ai"], ["Reminder", "ai"], ["Mausam", "ai"], ["Volume / media", "ai"],
+      ["Sawal ka jawab (kaise / kya hai)", "ai"], ["Internet se pata karna", "ai"], ["Bana kar dena (page, app)", "ai"],
+      ["Type karna", "ai"], ["Coding agent", "ai"]],
+    note: "OFFLINE = AI ke baghair foran. AI = dimagh se samajh kar (haan/nahi wali hifazat ke saath)." },
+  character: { t: "CHARACTER", ur: "Shakhsiyat", items: [["Naam", "Huzaifa"], ["Awaaz", "ur-PK-AsadNeural"], ["Zubaan", "Urdu / Roman Urdu"]],
+    note: "Awaaz aur andaz yahan se badla ja sakega." },
+  settings: { t: "SETTINGS", ur: "Tarteebaat", items: [["Dimagh (AI)", "Ollama qwen2.5:3b"], ["Wake word", "Huzaifa"], ["Haan/nahi lazmi", "On"], ["Log", "On (niji baatein chhupi)"]],
+    note: "Settings Huzaifa se jurne ke baad yahan asal values ke saath aayengi." },
+};
+function openDrawer(key) {
+  const d = MODULES[key], body = $("drawerBody");
+  openKey = key;
+  document.querySelectorAll(".mod").forEach((m) => m.classList.toggle("active", m.dataset.mod === key));
+  const h = document.createElement("h3"); h.textContent = d.t;
+  const s = document.createElement("div"); s.className = "sub"; s.textContent = d.ur;
+  const ul = document.createElement("ul");
+  for (const [a, b] of d.items) {
+    const li = document.createElement("li"), x = document.createElement("span"), y = document.createElement("span");
+    x.textContent = a;
+    if (b === "off" || b === "ai") { y.className = "tag " + b; y.textContent = b === "off" ? "OFFLINE" : "AI"; }
+    else y.textContent = b;
+    li.append(x, y); ul.appendChild(li);
+  }
+  const n = document.createElement("p"); n.className = "note"; n.textContent = d.note;
+  const typed = body.querySelector("#memAdd")?.value || "";   // dobara dikhane par likha hua text na mite
+  body.replaceChildren(h, s, ul, n);
+  if (key === "memory" && !DEMO) body.appendChild(memoryBox(typed));
+  $("drawer").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false");
+}
+function memoryBox(typed) {            // ek saath bohat si baatein: har line ek baat
+  const box = document.createElement("div"); box.className = "memadd";
+  const ta = document.createElement("textarea"); ta.id = "memAdd"; ta.dir = "auto"; ta.value = typed;
+  ta.placeholder = "Ek saath bohat si baatein likhein ya paste karein, har line ek baat. Jaise:\nmera naam … hai\nmujhe chai pasand hai\nmeri gaari ki chabi drawer mein hai";
+  const b = document.createElement("button"); b.className = "btn"; b.textContent = "YAAD KARWAO";
+  b.onclick = () => {
+    const lines = ta.value.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!lines.length) return toast("Pehle kuch baatein likhein");
+    b.disabled = true;
+    fetch("/memory", { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Huzaifa-Token": TOKEN }, body: JSON.stringify({ facts: lines.slice(0, 500) }) })
+      .then((r) => r.ok ? r.json() : Promise.reject(r.status))
+      .then((j) => {   // list server ke "info" se khud badalti hai; dabba (jo bhi abhi dikh raha hai) khaali karo
+        ta.value = ""; const cur = document.getElementById("memAdd"); if (cur) cur.value = "";
+        toast(`${j.added} baatein yaad kar li`);
+      })
+      .catch((e) => toast(e === 413 ? "Bohat zyada text, thora thora daalein" : "Huzaifa tak nahi pahuncha"))
+      .finally(() => { b.disabled = false; });
+  };
+  box.append(ta, b);
+  return box;
+}
+function closeDrawer() {
+  openKey = null;
+  $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true");
+  document.querySelectorAll(".mod").forEach((m) => m.classList.remove("active"));
+}
+document.querySelectorAll(".mod").forEach((m) => m.addEventListener("click", () =>
+  m.classList.contains("active") ? closeDrawer() : openDrawer(m.dataset.mod)));
+$("drawerClose").addEventListener("click", closeDrawer);
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+// ------------------------------------------------------------ ghari
+function tick() { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+tick(); setInterval(tick, 15000);
+
+// ------------------------------------------------------------ Huzaifa se jorna (agla qadam) / demo
+// Huzaifa ke saath chalne par ye page us ke local server se khulega aur window.HuzaifaUI ke zariye haalat aur
+// baatein bhejega. File ki tarah (double-click) khole to sirf DEMO chalta hai: koi command kahin nahi jati.
+window.HuzaifaUI = { setState, addMessage, setCaption, toast };
+const DEMO = location.protocol === "file:";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+let micOn = true, demoTimer = 0;
+
+// ---------- live: Huzaifa ke local server se (sirf 127.0.0.1, token ke saath)
+function post(path, body) {
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Huzaifa-Token": TOKEN },
+    body: JSON.stringify(body), cache: "no-store" })
+    .then((r) => { if (!r.ok) throw new Error(r.status); })
+    .catch(() => toast("Huzaifa tak nahi pahuncha"));
+}
+let INFO = {};
+function applyInfo(update) {
+  INFO = { ...INFO, ...update };   // server sirf badli hui cheez bhejta hai (jaise sirf mic): baaqi purani rahe
+  const i = INFO;
+  if (typeof i.mic === "boolean") { micOn = i.mic; $("mic").classList.toggle("muted", !micOn); }  // mic ki asal haalat
+  if (i.brain) $("brainChip").textContent = "AI: " + i.brain;
+  MODULES.settings.items = [
+    ["Dimagh (AI)", i.brain || "?"], ["Wake word", i.wake || "?"],
+    ["Haan/nahi lazmi", i.confirm ? "On" : "Off"], ["Log", i.log ? "On (niji baatein chhupi)" : "Off"]];
+  MODULES.settings.note = "Ye Huzaifa ki asal settings hain (config.json se).";
+  MODULES.character.items = [["Naam", "Huzaifa"], ["Awaaz", i.voice || "?"],
+    ["Awaaz ka engine", i.engine === "edge" ? "Microsoft (online) + Windows" : "Windows (offline)"]];
+  if (Array.isArray(i.memory)) {   // nayi pehle; sirf text (textContent se dikhta hai)
+    const m = i.memory.filter((x) => typeof x === "string").slice(-40).reverse();
+    MODULES.memory.items = m.length ? m.map((x) => [x, ""]) : [["Abhi kuch yaad nahi", ""]];
+    MODULES.memory.ur = m.length ? `Yaaddasht · ${i.memory.length} baatein` : "Yaaddasht";
+    if (openKey === "memory") openDrawer("memory");
+  }
+}
+function connectLive() {
+  let lostShown = false;
+  const es = new EventSource("/events?t=" + encodeURIComponent(TOKEN));
+  es.onmessage = (e) => {
+    let ev; try { ev = JSON.parse(e.data); } catch { return; }
+    lostShown = false;
+    if (ev.type === "reset") $("chat").replaceChildren();
+    else if (ev.type === "state") setState(ev.state, ev.caption);
+    else if (ev.type === "message") addMessage(ev.who === "me" || ev.who === "hz" ? ev.who : "sys", ev.text || "", ev.links);
+    else if (ev.type === "heard") setCaption(ev.text || "");
+    else if (ev.type === "info") applyInfo(ev);
+  };
+  es.onerror = () => {
+    setState("offline", "Huzaifa se rabta nahi");
+    if (!lostShown) { addMessage("sys", "Huzaifa se rabta toot gaya. Huzaifa chal raha ho to ye khud dobara judega."); lostShown = true; }
+  };
+}
+
+function demoReply(user, reply) {
+  clearTimeout(demoTimer);
+  setState("listening", "");
+  demoTimer = setTimeout(() => {
+    addMessage("me", user); setState("thinking", "");
+    demoTimer = setTimeout(() => {
+      addMessage("hz", reply); setState("speaking", reply);
+      demoTimer = setTimeout(() => setState(micOn ? "idle" : "muted", ""), 2600);
+    }, 700);
+  }, 1300);
+}
+function sendCommand() {
+  const v = $("cmd").value.trim().slice(0, 500); if (!v) return;
+  $("cmd").value = "";
+  if (DEMO) demoReply(v, "Ye demo hai. Huzaifa se jurne ke baad yahan asal jawab aayega.");
+  else post("/command", { text: v });   // jawab aur haalat events se aate hain
+}
+$("send").addEventListener("click", sendCommand);
+$("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter") sendCommand(); });
+$("mic").addEventListener("click", () => {
+  micOn = !micOn; $("mic").classList.toggle("muted", !micOn);
+  if (DEMO) setState(micOn ? "idle" : "muted", "");
+  else post("/control", { action: micOn ? "unmute" : "mute" });
+  toast(micOn ? "Mic on" : "Mic band");
+});
+$("stop").addEventListener("click", () => {
+  if (DEMO) { clearTimeout(demoTimer); setState(micOn ? "idle" : "muted", ""); toast("Demo: bolna roka gaya"); }
+  else { post("/control", { action: "stop" }); toast("Bolna rokne ki koshish ki"); }
+});
+
+if (DEMO) {
+  $("demoChip").style.display = "inline-block";
+  addMessage("sys", "Demo mode: ye sirf dikhawa hai. Neeche command likh kar dekhein.");
+  const script = [
+    ["Huzaifa, YouTube kholo", "Theek hai, YouTube khol raha hoon."],
+    ["Huzaifa, abhi kya time hai?", "Abhi shaam ke saat baj kar das minute hue hain."],
+    ["Huzaifa, WhatsApp kholo", "Theek hai, WhatsApp khol raha hoon."],
+  ];
+  script.forEach(([u, r], i) => setTimeout(() => demoReply(u, r), 1200 + i * 6500));
+} else {
+  connectLive();
+}
+setState("idle", "");
+wires();
+</script>
+</body>
+</html>

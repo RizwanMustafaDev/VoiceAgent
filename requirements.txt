@@ -1,0 +1,15 @@
+SpeechRecognition
+PyAudio
+pyttsx3
+pyautogui
+opencv-python
+pyperclip
+requests
+edge-tts
+openwakeword
+miniaudio
+numpy
+Pillow
+pywin32
+# sirf train_wakeword.py ke liye
+scikit-learn

@@ -1,0 +1,29 @@
+{
+  "assistant_name": "Huzaifa",
+  "wake_words": ["huzaifa", "huzefa", "huzaifah", "hozaifa", "huzayfa", "حذیفہ", "حزیفہ", "حذیفا", "ہذیفہ", "حذیفۃ"],
+  "speech_language": "ur-PK",
+  "wake_engine": "google",
+  "wakeword_threshold": null,
+  "city": "",
+
+  "ollama_url": "http://localhost:11434",
+  "ollama_model": "qwen2.5:3b",
+  "brain": "hybrid",
+  "gemini_model": "gemini-3.5-flash-lite",
+
+  "confirm_before_send": true,
+  "log_enabled": true,
+  "tts_engine": "edge",
+  "tts_voice": "ur-PK-AsadNeural",
+  "tts_rate": "+0%",
+  "voice_speed": 175,
+  "whatsapp_wait_seconds": 5,
+
+  "call_steps": ["call_button.png"],
+  "video_call_steps": ["video_call_button.png"],
+
+  "coding_agent_command": "start cmd /d /k aider --model gemini/gemini-3.5-flash-lite --no-show-model-warnings --no-auto-commits --no-dirty-commits --no-auto-lint --no-auto-test --no-suggest-shell-commands --no-check-update --no-analytics --chat-history-file=\"%LOCALAPPDATA%\\HuzaifaAider\\history\\chat.history.md\" --input-history-file=\"%LOCALAPPDATA%\\HuzaifaAider\\history\\input.history\" --message \"{task}\"",
+  "coding_project_folder": "E:\\Online Acadmy",
+  "build_folder": "E:\\Huzaifa Projects",
+  "followup_seconds": 6
+}
