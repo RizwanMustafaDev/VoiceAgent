@@ -20,7 +20,12 @@ bare folder mein kaam shuru hone se rokti hai.
 Shared state: koi nahi. CONFIG sirf parha jata hai; confirm() huzaifa.confirm wala (wahi sakht haan/nahi aur
 _CONFIRMING), speak() huzaifa.tts wala, print_private()/redact() huzaifa.logsetup wale.
 
-Dependency sirf neeche ki taraf: config, confirm, logsetup, tts. Ye module jarvis.py ko import nahi karta.
+Online privacy (C-1, 2026-11-30): haan/nahi ke sawal mein saaf bataya jata hai ke kaam Aider ke zariye hoga, aur kaam
+aur Aider ke chune hue project files/code ka hissa online AI (config mein Gemini ho to Google Gemini) ko ja sakta hai.
+Kaam niji lage (markazi brain._is_private), ya ye jaanch na ho sake, to usi EK sawal mein izafi warning.
+
+Dependency sirf neeche ki taraf: config, confirm, logsetup, tts, brain (_is_private). Ye module jarvis.py ko import
+nahi karta.
 """
 
 import os
@@ -30,10 +35,19 @@ import subprocess
 import winreg
 from pathlib import Path
 
+from huzaifa import cancel as _cancel  # Batch C Completion Pass: audit ka nateeja (sirf standard library module)
 from huzaifa.config import BASE, CONFIG
 from huzaifa.confirm import confirm
+from huzaifa.contacts import CONTACTS_UNAVAILABLE, ONLINE_AI_BLOCKED_MESSAGE  # M1 final policy
 from huzaifa.logsetup import print_private, redact
 from huzaifa.tts import speak
+
+# Markazi privacy faisla (brain._is_private). brain kisi action ko import nahi karta, is liye circular import nahi.
+# Na mil sake to chupchap nahi: haan/nahi ke sawal mein bataya jata hai ke privacy ki jaanch nahi ho saki.
+try:
+    from huzaifa.brain import is_private as _is_private  # Batch A: public naam
+except Exception:  # noqa: BLE001
+    _is_private = None
 
 TASK_MAX_CHARS = 500       # is se lamba kaam nahi bheja jata (haan/nahi mein poora suna bhi jata hai)
 COMMAND_MAX_CHARS = 8000   # Windows CMD ki had 8191 harf; "cmd.exe /c" waghaira ke liye thori gunjaish
@@ -484,7 +498,26 @@ def _bare_aider_missing(template: str) -> bool:
     return bool(words) and words[0].lower() == "aider" and shutil.which("aider") is None
 
 
+def _task_privacy(*texts):
+    """(niji?, jaanch fail hui?). Helper na ho ya ghalti de: (True, True), yani niji samjho aur sawal mein batao."""
+    if _is_private is None:
+        return True, True
+    try:
+        return any(_is_private(t) for t in texts if isinstance(t, str) and t.strip()), False
+    except Exception:  # noqa: BLE001
+        return True, True
+
+
+def _online_service(template: str) -> str:
+    """Haan/nahi ke sawal ke liye: kaam kis AI ko ja sakta hai (config ki command se; model ka poora naam nahi)."""
+    return "Google Gemini" if "gemini" in template.lower() else "config wale AI model (shayad online)"
+
+
+@_cancel.reports("coding_task")  # window khuli = unknown (Aider chala ya nahi pata nahi); "nahi" = cancelled
 def coding_task(task: str):
+    if CONTACTS_UNAVAILABLE.is_set():  # M1: haan/nahi se PEHLE: coding agent (online model) nahi chalta
+        speak(ONLINE_AI_BLOCKED_MESSAGE)
+        return None
     template = CONFIG.get("coding_agent_command", "")
     if not template:
         speak("config.json mein coding_agent_command set nahi hai.")
@@ -532,7 +565,20 @@ def coding_task(task: str):
         speak("Coding agent ki command Windows ki had se lambi ho rahi hai, is liye nahi chalaya.")
         return
     # Sawal mein sirf folder ka naam (poora path ya Windows username nahi). Niji kaam: sirf offline awaaz.
-    if not confirm(f"{folder.name} project mein coding agent ko ye kaam dun: {safe_task}?", sensitive=True):
+    # C-1: isi EK sawal mein online jane ki saaf baat, aur kaam niji lage (ya jaanch na ho sake) to izafi warning.
+    private, check_failed = _task_privacy(task, safe_task)
+    if check_failed:
+        print("(Coding agent: privacy ki jaanch nahi ho saki, haan/nahi ke sawal mein warning di ja rahi hai)")
+        warning = "Dhyan dein: privacy ki jaanch nahi ho saki, is liye is kaam ko niji samajh kar pooch raha hoon. "
+    elif private:
+        warning = ("Dhyan dein: is kaam mein niji alfaaz ya maloomat lag rahi hai, jaise kisi ka naam, number ya "
+                   "paigham. ")
+    else:
+        warning = ""
+    if not confirm(f"{warning}{folder.name} project mein coding agent (Aider) ko ye kaam dun: {safe_task}? Ye kaam aur "
+                   f"Aider ke chune hue project files ke code ka hissa online {_online_service(template)} ko ja sakta "
+                   f"hai, is liye project mein password, API key ya niji maloomat ho to wo bhi ja sakti hai.",
+                   sensitive=True):
         speak("Theek hai, coding agent nahi chalaya.")
         return
     # Haan/nahi ke dauran folder hat gaya, ghalat ho gaya, ya junction kahin aur ishara karne laga?
@@ -561,3 +607,4 @@ def coding_task(task: str):
               "shuru na ho. Window mein dekh lein.")
     else:
         speak("Coding agent ki nayi window khol di hai. Aider shuru hua ya nahi, wo us window mein dekh lein.")
+    return _cancel.UNKNOWN  # audit: "start" hamesha kamyab, Aider ka asal nateeja code nahi jaanta

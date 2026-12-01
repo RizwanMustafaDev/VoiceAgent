@@ -44,6 +44,7 @@ _info = {"type": "info"}
 _server = None
 _stop_handler = None
 _memory_handler = None
+_unmute_guard = None  # STT P-1: mic on karne se pehle ijazat (jarvis.main speech.voice_allowed deta hai); None = nahi
 
 commands = queue.Queue()        # page se aayi likhi commands: main loop parhta hai
 mic_muted = threading.Event()   # page se mic band: main loop sunna rok deta hai
@@ -88,14 +89,32 @@ def state(name: str, caption: str = None):
     publish(event)
 
 
-def message(who: str, text, links=None):
+def _plain(value, depth=0):
+    """Card ke liye sirf saada data (text, number, True/False, list, dict): koi aur cheez nahi, had mein."""
+    if depth > 3:
+        return None
+    if isinstance(value, bool) or isinstance(value, (int, float)) or value is None:
+        return value
+    if isinstance(value, str):
+        return value[:200]
+    if isinstance(value, (list, tuple)):
+        return [_plain(v, depth + 1) for v in value[:12]]
+    if isinstance(value, dict):
+        return {str(k)[:40]: _plain(v, depth + 1) for k, v in list(value.items())[:40]}
+    return None
+
+
+def message(who: str, text, links=None, card=None):
     """who: "me" (aap), "hz" (Huzaifa), "sys" (maloomat). links: [{"title", "url"}] (sirf http/https; page bhi
-    dobara jaanchti hai)."""
+    dobara jaanchti hai). card: {"kind": "weather", ...} jaisa saada data; page usay khaas dabbe mein dikhata hai
+    (sab textContent se, koi HTML nahi). text hamesha saath jata hai (card na samajhne wala page bhi kuch dikhaye)."""
     event = {"type": "message", "who": who, "text": str(text)}
     clean = [{"title": str(x.get("title") or x.get("url"))[:120], "url": x["url"]} for x in (links or [])[:8]
              if isinstance(x, dict) and isinstance(x.get("url"), str) and x["url"].startswith(("https://", "http://"))]
     if clean:
         event["links"] = clean
+    if isinstance(card, dict) and isinstance(card.get("kind"), str):
+        event["card"] = _plain(card)
     publish(event)
 
 
@@ -115,6 +134,13 @@ def set_stop_handler(handler):
     """ROKO button par chalne wala function (jaise tts.stop_speaking). Is module ko tts import nahi karna parta."""
     global _stop_handler
     _stop_handler = handler
+
+
+def set_unmute_guard(guard):
+    """STT P-1: mic button "on" karne par ye function (True = ijazat) poocha jata hai. Is module ko speech import nahi
+    karna parta (dependency neeche ki taraf hi). Set na ho, ghalti de ya False de: mic band hi rehta hai."""
+    global _unmute_guard
+    _unmute_guard = guard
 
 
 def set_memory_handler(handler):
@@ -259,9 +285,20 @@ class _Handler(BaseHTTPRequestHandler):
                 info(mic=False)
                 state("muted", "")
             elif action == "unmute":
-                mic_muted.clear()
-                info(mic=True)
-                state("idle", "")
+                guard = _unmute_guard
+                try:
+                    allowed = bool(guard()) if guard else False  # fail-closed: guard nahi / ghalti = band
+                except Exception:
+                    allowed = False
+                if allowed:
+                    mic_muted.clear()
+                    info(mic=True)
+                    state("idle", "")
+                else:  # STT P-1: awaaz ki ijazat nahi (rajamandi / local wake word / contacts / lock)
+                    mic_muted.set()
+                    info(mic=False)
+                    state("muted", "")
+                    message("sys", "Mic band hai. Chalane ke liye neeche likhein: mic on karo.")
             elif action == "stop":
                 handler = _stop_handler
                 if handler:

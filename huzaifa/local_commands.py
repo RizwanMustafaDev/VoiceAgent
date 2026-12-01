@@ -7,7 +7,7 @@ Sirf ye kaam (koi azad text, URL, naam, message ya number nahi):
 - Laptop / computer lock     -> {"action": "power", "mode": "lock"}
 - YouTube kholna / chalana   -> {"action": "youtube", "query": "", "play": False}  (query hamesha khaali)
 - Qadam C (_SIMPLE): battery, brightness barhao/kam, desktop dikhao, downloads kholo, dark/light mode,
-  screenshot, wifi/bluetooth settings (sab tay shuda plan, koi azad text nahi)
+  screenshot, wifi/bluetooth settings, aaj ka khulasa / good morning (sab tay shuda plan, koi azad text nahi)
 
 Matching: normalize karke (chhote harf, punctuation aur ghaib harf hata kar, faalto spaces, aur sirf "please",
 "zara", "ذرا", "جی" hata kar) POORA jumla list ke kisi jumle ke barabar ho. Substring/hissa match kabhi nahi:
@@ -16,17 +16,14 @@ Matching: normalize karke (chhote harf, punctuation aur ghaib harf hata kar, faa
 Ye module koi kaam khud nahi chalata, koi confirm nahi poochta aur koi handler nahi banata: sirf plan deta hai.
 Plan jarvis.py ke run() ke usi raaste se guzarta hai (ALLOWED_ACTIONS, hifazati shartein, fixed_reply, aur
 whatsapp_open() / open_app() / power()). Import par sirf phrase ki list banti hai; koi file, network ya Windows
-API nahi chhua jata. Dependency: sirf re aur huzaifa.actions.system.APP_COMMANDS (jarvis.py ko import nahi karta).
+API nahi chhua jata. Dependency: huzaifa.actions.system.APP_COMMANDS aur huzaifa.common.normalize_text (jarvis.py ko
+import nahi karta).
 """
 
-import re
-
 from huzaifa.actions.system import APP_COMMANDS
-
-_POLITE_WORDS = frozenset({"please", "zara", "ذرا", "جی"})  # sirf yahi alfaaz hataye jate hain
-_INVISIBLE = re.compile("[​‌‍‎‏﻿]")  # zero-width / direction ke ghaib harf
-_PUNCTUATION = re.compile(r"[،۔؛!?؟.,;:\"'()\[\]{}…\-]")
-_ARABIC_TO_URDU = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک"})  # Arabic keyboard wale harf -> Urdu
+# Batch A: normalize ab huzaifa/common.py mein (public normalize_text; routine aur relay bhi wahi istemal karte hain).
+# Is file ke andar purana naam _normalize hi rakha (andar ka code wese hi).
+from huzaifa.common import normalize_text as _normalize
 
 # Kaam ke alfaaz (Roman aur Urdu likhai). Google ur-PK aksar brand ka naam Latin mein aur baaqi Urdu mein
 # likhta hai ("WhatsApp کھولو"), is liye Roman naam + Urdu fail bhi list mein hai.
@@ -74,19 +71,23 @@ _SIMPLE = (
                                 "اسکرین شاٹ لو", "سکرین شاٹ لو", "screenshot لو")),
     ({"action": "settings", "page": "wifi"}, ("wifi settings kholo", "wifi ki settings kholo",
                                               "وائی فائی سیٹنگز کھولو")),
+    ({"action": "brief"}, ("good morning", "subah bakhair", "subha bakhair", "aaj ka khulasa", "aaj ka khulasa batao",
+                           "subah ka khulasa", "din ka khulasa", "khulasa batao", "aaj ka haal batao",
+                           "agli namaz kab hai", "namaz ka waqt batao", "صبح بخیر", "آج کا خلاصہ", "خلاصہ بتاؤ",
+                           "اگلی نماز کب ہے")),
+    # Relay: sirf wazeh jumle jin mein ChatGPT (ya "relay") ho. Akela "report bhejo" kabhi nahi (R-M4): woh kisi aur
+    # ko bhejna bhi ho sakta hai. Baaqi ChatGPT + report wale jumle relay.relay_plan() pakadta hai (AI se pehle).
+    ({"action": "relay"}, ("report chatgpt ko bhejo", "report chatgpt ko bhej do", "chatgpt ko report bhejo",
+                           "chatgpt ko report bhej do", "report chat gpt ko bhejo", "report chat gpt ko bhej do",
+                           "chat gpt ko report bhejo", "chat gpt ko report bhej do", "ye report chatgpt ko bhejo",
+                           "ye report chatgpt ko bhej do", "yeh report chatgpt ko bhejo", "report chatgpt par bhejo",
+                           "send report to chatgpt", "send the report to chatgpt", "chatgpt ko bhejo",
+                           "chatgpt se agla prompt lao", "chat gpt se agla prompt lao", "relay karo", "relay chalao",
+                           "رپورٹ چیٹ جی پی ٹی کو بھیجو", "رپورٹ چیٹ جی پی ٹی کو بھیج دو",
+                           "چیٹ جی پی ٹی کو رپورٹ بھیجو", "چیٹ جی پی ٹی کو رپورٹ بھیج دو")),
     ({"action": "settings", "page": "bluetooth"}, ("bluetooth settings kholo", "bluetooth ki settings kholo",
                                                    "bluetooth kholo", "بلوٹوتھ کھولو")),
 )
-
-
-def _normalize(command):
-    """Muqable ke liye shakal: ghaib harf hatao, chhote harf, Arabic harf -> Urdu, punctuation -> space, sirf
-    manzoor shuda adab ke alfaaz hatao, ek ek space. Text na ho to None."""
-    if not isinstance(command, str):
-        return None
-    text = _INVISIBLE.sub("", command).lower().translate(_ARABIC_TO_URDU)
-    text = _PUNCTUATION.sub(" ", text)
-    return " ".join(word for word in text.split() if word not in _POLITE_WORDS)
 
 
 def _phrases_for(roman_names, urdu_names, kind):

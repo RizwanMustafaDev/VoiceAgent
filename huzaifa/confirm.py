@@ -11,10 +11,11 @@ Dependency sirf neeche ki taraf: config, logsetup, tts, speech. Ye module jarvis
 
 import time
 
+from huzaifa import cancel as _cancel  # Batch C: ROKO ke baad "haan" bhi nahi manna (sirf standard library module)
 from huzaifa import ui_server
 from huzaifa.config import CONFIRM
 from huzaifa.logsetup import print_private, redact
-from huzaifa.speech import listen, recognizer
+from huzaifa.speech import listen, recognizer, typed_console
 from huzaifa.tts import _CONFIRMING, speak
 
 # Haan/nahi: sirf saaf "haan" maana jata hai (is_clear_yes). "ji", "ok", "theek" akele kaafi nahi.
@@ -27,11 +28,22 @@ NO_WORDS = {"nahi", "nahin", "nai", "na", "no", "mat", "ruko", "cancel", "rehne"
 TYPED_TIMEOUT = 30  # interface mein likh kar jawab dene ka waqt (likhna bolne se dheema hai)
 
 # Command interface mein LIKH kar di gayi ho (jarvis.py main loop set karta hai) to jawab bhi likha hua: mic nahi
-_mode = {"typed": False}
+_mode = {"typed": False, "voice": False}
 
 
 def set_typed_mode(on: bool):
     _mode["typed"] = bool(on)
+
+
+def set_voice_command(on: bool):
+    """M2: chalti command AWAAZ se aayi (jarvis main loop set/clear karta hai). Screen jaise kaam is par har dafa
+    poochte hain (voice_command_active). confirm_before_send ab awaaz par bhi wese hi lagta hai (2026-12-01)."""
+    _mode["voice"] = bool(on)
+
+
+def voice_command_active() -> bool:
+    """M2: chalti command awaaz se aayi? (screen jaise kaam session ki ijazat ki jagah har dafa poochte hain)"""
+    return _mode["voice"]
 
 
 def _typed_answer(timeout: float) -> str:
@@ -39,6 +51,8 @@ def _typed_answer(timeout: float) -> str:
     ui_server.state("listening", "Haan ya nahi likhein…")
     end = time.monotonic() + timeout
     while time.monotonic() < end:
+        if _cancel.cancelled():  # Batch C: ROKO = intezar khatam (jawab nahi: kaam cancel)
+            return ""
         answer = ui_server.next_command()
         if answer is not None:
             ui_server.message("me", answer)
@@ -66,21 +80,38 @@ def confirm(question: str, setting_applies: bool = False, sensitive: bool = Fals
     `confirm_before_send` setting SIRF un callers par lagti hai jo setting_applies=True dein (WhatsApp
     message/call). Baaqi sab (shutdown, contacts, type_text, coding agent...) par haan/nahi HAMESHA lazmi;
     koi setting use band nahi kar sakti. Default sakht hai, taake naya caller bhool jaye to bhi poocha jaye."""
+    # Aap ka faisla (2026-12-01): confirm_before_send=false ab awaaz wali command par bhi lagta hai (WhatsApp
+    # message/call aur Windows search se app kholna seedha). Baaqi sab par haan/nahi pehle jaisa lazmi.
     if setting_applies and not CONFIRM:
         return True
     # Haan/nahi ke dauran reminder na bole (mic us ki awaaz ko jawab samajh sakta hai). finally: cancel,
     # timeout, error ya exception, har surat mein flag hatega aur ruke hue reminder agle chakkar mein bolenge.
     _CONFIRMING.set()
     try:
-        return _ask_yes_no(question, sensitive)
+        ok = _ask_yes_no(question, sensitive)
     finally:
         _CONFIRMING.clear()
+    # Batch C: sawal ke dauran ROKO aa gaya ho to saaf "haan" bhi nahi (sirf aur sakht; koi naya "haan" nahi).
+    # Jawab chalte kaam ke token par (audit: "nahi" = cancelled, failure nahi). Koi kaam na chal raha ho to kuch nahi.
+    if _cancel.cancelled():  # ROKO ne yahin (haan/nahi par) kaam roka: audit "cancelled" (Completion Pass)
+        if ok:
+            print("(ROKO dabaya gaya tha, is liye haan ke bawajood kaam cancel)")
+        ok = False
+        _cancel.mark_stopped()
+    _cancel.current().note_answer(ok)
+    return ok
 
 
 def _ask_yes_no(question: str, sensitive: bool) -> bool:
-    """confirm() ka asal sawal-jawab (wohi sakht usool, wohi 15 s)."""
-    # Likhi command (ya interface se mic band): jawab bhi interface se likha hua, mic nahi
-    typed = ui_server.enabled() and (_mode["typed"] or ui_server.mic_muted.is_set())
+    """confirm() ka asal sawal-jawab (wohi sakht usool, wohi 15 s / 30 s).
+    STT P-1: haan/nahi KABHI Google Speech se nahi. Interface ho to hamesha wahan likha hua; text mode / console mein
+    console par likha hua (listen() wahan input() hai, mic nahi). Dono na hon to kaam cancel (koi khud-kaar haan nahi)."""
+    typed = ui_server.enabled()
+    if not typed and not typed_console():
+        speak(question + " Haan ya nahi?", sensitive=sensitive)
+        print("(Haan/nahi likhne ka raasta nahi mila (interface band), is liye kaam cancel)")
+        speak("Haan ya nahi likhne ka raasta nahi mila, is liye ye kaam cancel kar diya.")
+        return False
     # sensitive=True: sawal mein niji baat (message, number, contact, text) hai, sirf offline awaaz.
     # Offline awaaz na chale to aap ne sawal suna hi nahi: haan/nahi poochna bekar, kaam cancel. (Likhe hue
     # tareeqe mein sawal interface ki chat mein dikh jata hai, is liye wahan cancel nahi.)

@@ -28,6 +28,7 @@ import pyautogui
 import pyperclip
 import requests
 
+from huzaifa import cancel as _cancel  # Batch C Completion Pass: audit ka nateeja (sirf standard library module)
 from huzaifa.config import NAME
 from huzaifa.confirm import confirm
 from huzaifa.logsetup import print_private, redact
@@ -51,13 +52,14 @@ APP_COMMANDS = {
 }
 
 
+@_cancel.reports("open_app")  # list wali app khuli = success; Windows search ka Enter = unknown; baaqi failed
 def open_app(app: str):
     app = (app or "").lower().strip()
     cmd = APP_COMMANDS.get(app)
     if cmd:
         try:
             os.startfile(cmd)
-            return
+            return True  # audit: Windows ne kholna qubool kiya
         except OSError:
             pass
     # Warna Windows search se kholo: jo pehle aaye wohi khulta hai, is liye pehle pooch lo
@@ -96,6 +98,7 @@ def open_app(app: str):
         speak("Windows search ab samne nahi, is liye Enter nahi dabaya aur app nahi kholi.")
         return
     pyautogui.press("enter")
+    return _cancel.UNKNOWN  # audit: Enter dabaya, lekin kaunsi app khuli ye code pakka nahi karta
 
 
 # Windows Start/Search ke program (Windows 10/11). Is ke ilawa koi bhi program ho to likhna mana (fail-closed).
@@ -133,6 +136,7 @@ def _short_window_name(title: str, exe: str) -> str:
     return name if len(name) <= 40 else name[:37].rstrip() + "..."
 
 
+@_cancel.reports("type_text")  # paste hua = unknown (app ne liya ya nahi pakka nahi); "nahi" = cancelled
 def type_text(text: str):
     """Jis window mein likhna hai us ka naam aur poora text suna kar haan/nahi, phir clipboard se paste
     (Urdu bhi theek aati hai). Haan ke baad aur paste se foran pehle wohi window pakki ki jati hai.
@@ -188,8 +192,10 @@ def type_text(text: str):
         speak(f"Paste se pehle window badal gayi, is liye {where} mein nahi likha.{clip_note}", sensitive=True)
     elif error is not None:
         speak(f"{where} mein paste kar diya tha, lekin baad mein masla aaya.{clip_note}", sensitive=True)
+        return _cancel.UNKNOWN  # audit: Ctrl+V dab chuka tha
     else:
         speak(f"{where} mein likh diya.{clip_note}", sensitive=True)
+        return _cancel.UNKNOWN  # audit: sahi window mein Ctrl+V, lekin text pahuncha ya nahi code pakka nahi karta
 
 
 def youtube(query: str, play: bool = True):
@@ -278,26 +284,30 @@ def screenshot():
     print_private(f"({path})", f"(Screenshot: {path.name})")  # poore path mein Windows username hai
 
 
+@_cancel.reports("power")  # Completion Pass: Windows ka jawab / shutdown ka exit code = success, warna failed
 def power(mode: str):
+    # Audit ke liye sirf Windows ke apne jawab pakre jate hain (wohi calls, wohi arguments, wohi paigham).
     if mode == "lock":
-        ctypes.windll.user32.LockWorkStation()
+        return bool(ctypes.windll.user32.LockWorkStation()) or None  # non-zero = lock hua
     elif mode == "sleep":
         if not confirm("Laptop ko sleep kar dun?"):
             speak("Theek hai, sleep nahi kiya.")
             return
         speak("Theek hai, sleep kar raha hoon.")
-        ctypes.windll.powrprof.SetSuspendState(False, False, False)  # sleep (hibernate nahi)
+        return bool(ctypes.windll.powrprof.SetSuspendState(False, False, False)) or None  # sleep (hibernate nahi)
     elif mode == "cancel":
         if not confirm("Laptop ka shutdown ya restart rok dun?"):
             speak("Theek hai, kuch nahi roka.")
             return
-        subprocess.run(["shutdown", "/a"], capture_output=True)
+        r = subprocess.run(["shutdown", "/a"], capture_output=True)
         speak("Theek hai, shutdown rok diya.")
+        return r.returncode == 0 or None  # 0 = Windows ne shutdown roka (koi shutdown tha hi nahi = non-zero)
     elif mode in ("shutdown", "restart"):
         word = "band" if mode == "shutdown" else "restart"
         if not confirm(f"Laptop {word} kar dun?"):
             speak("Theek hai, kuch nahi kiya.")
             return
         # 60 s: "shutdown cancel karo" + us ke haan/nahi ke liye kaafi waqt
-        subprocess.run(["shutdown", "/s" if mode == "shutdown" else "/r", "/t", "60"], capture_output=True)
+        r = subprocess.run(["shutdown", "/s" if mode == "shutdown" else "/r", "/t", "60"], capture_output=True)
         speak(f"Laptop 60 second mein {word} ho jayega. Rokna ho to kahen, shutdown cancel karo.")
+        return r.returncode == 0 or None  # success = Windows ne 60 s wala shutdown/restart tay kar diya

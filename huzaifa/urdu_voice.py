@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from huzaifa.config import CONFIG
-from huzaifa.gemini_client import ask_text, gemini_key
+from huzaifa.gemini_client import ask_text, gemini_key, online_ai_blocked
 
 CACHE_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Huzaifa"
 TEXT_CACHE_FILE = CACHE_DIR / "urdu_text_cache.json"
@@ -70,6 +70,8 @@ def _save():
 def remember(text: str, urdu: str):
     """Jawab ke saath aayi Urdu likhai yaad rakho (sirf memory, file mein nahi), taake to_urdu() ko dobara Gemini
     se na poochna pare. Ajeeb ho (Urdu harf nahi, bohat lambi) to chhor do."""
+    if online_ai_blocked():  # M1: contacts dastyab nahi: online AI ka koi nateeja yaad nahi rakhte
+        return
     text, urdu = (text or "").strip(), " ".join((urdu or "").split())
     if not text or not _URDU.search(urdu) or len(urdu) > 3 * len(text) + 20:
         return
@@ -82,6 +84,8 @@ def remember(text: str, urdu: str):
 def to_urdu(text: str):
     """Roman jumle ki Urdu likhai, ya None (phir Roman hi istemal karein). Pehle laptop ka cache, phir Gemini."""
     global _fail_until
+    if online_ai_blocked():  # M1: contacts dastyab nahi: Urdu likhai bhi nahi (cache bhi nahi, taake Edge na chale)
+        return None
     text = (text or "").strip()
     if not ENABLED or not text or len(text) > MAX_CHARS or not _LATIN.search(text):
         return None

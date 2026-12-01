@@ -4,7 +4,8 @@ istemal karte hain, taake HTTP ka code ek hi jagah ho.
 Key sirf GEMINI_API_KEY environment variable se: kabhi config, log ya console mein nahi likhi jati.
 "store": false bheja jata hai (docs ke mutabiq Google request ko save nahi karta). Free tier par Google ki shart
 ("used to improve our products") phir bhi lagu hai, is liye niji baat yahan kabhi nahi bhejni (bulane wale ki
-zimmedari). Import par koi kaam ya network nahi. Dependency: sirf os, requests.
+zimmedari). Import par koi kaam ya network nahi. Dependency: os, requests; huzaifa.contacts sirf function ke andar
+(M1: contacts dastyab na hon to koi request nahi).
 """
 
 import base64
@@ -25,9 +26,26 @@ def gemini_key():
     return key or None
 
 
+def online_ai_blocked() -> bool:
+    """M1 final policy (markazi darwaza): contacts ki list maloom na ho (huzaifa.contacts.CONTACTS_UNAVAILABLE) to
+    Gemini ko KOI request nahi, kisi bhi bulane wale ki taraf se aur kisi "haan" ke bawajood. Check na ho sake: True
+    (fail-closed). Import yahin (lazy), taake is module ki import tarteeb na badle (contacts gemini_client ko import
+    nahi karta: cycle nahi)."""
+    try:
+        from huzaifa.contacts import CONTACTS_UNAVAILABLE
+        return CONTACTS_UNAVAILABLE.is_set()
+    except Exception:  # noqa: BLE001
+        return True
+
+
+_BLOCKED_REASON = "contacts dastyab nahi: online AI band"
+
+
 def ask_text(model: str, system: str, user_input: str, timeout: float):
     """Gemini ka jawab (text, None), ya (None, chhoti wajah). Koi exception bahar nahi jati.
-    Wajah mein key ya bheja gaya text kabhi nahi hota."""
+    Wajah mein key ya bheja gaya text kabhi nahi hota. M1: online_ai_blocked() ho to koi network request nahi."""
+    if online_ai_blocked():
+        return None, _BLOCKED_REASON
     key = gemini_key()
     if not key:
         return None, "key nahi"
@@ -56,7 +74,10 @@ def ask_text(model: str, system: str, user_input: str, timeout: float):
 def ask_vision(model: str, system: str, user_text: str, image: bytes, timeout: float,
                mime: str = "image/jpeg", json_mode: bool = False):
     """Tasveer + sawal (screen agent): generateContent raasta (2026-11-28 gemini-3.5-flash-lite par aazmaya).
-    Wapas (text, None) ya (None, chhoti wajah). Tasveer kahin save ya log nahi hoti."""
+    Wapas (text, None) ya (None, chhoti wajah). Tasveer kahin save ya log nahi hoti. M1: online_ai_blocked() ho to koi
+    network request nahi."""
+    if online_ai_blocked():
+        return None, _BLOCKED_REASON
     key = gemini_key()
     if not key:
         return None, "key nahi"

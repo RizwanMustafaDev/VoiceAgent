@@ -11,20 +11,80 @@ Shared state:
   ko is ki zaroorat ho to "from huzaifa.speech import _internet_down" NAHI (purani copy milegi), balki module
   ke zariye: `from huzaifa import speech` aur phir `speech._internet_down`.
 
-Dependency sirf neeche ki taraf: config, logsetup, tts. tts (ya koi aur Huzaifa module) is file ko import
-nahi karta, aur ye jarvis.py ko import nahi karta.
+Dependency sirf neeche ki taraf: config, contacts, logsetup, tts. tts (ya koi aur Huzaifa module) is file ko
+import nahi karta, aur ye jarvis.py ko import nahi karta.
+STT P-1: voice_allowed() markazi ijazat hai (neeche); bina ijazat na mic khulta hai na Google ko kuch jata hai.
 """
 
 import http.client
+import threading
 import time
 import traceback
 
 import speech_recognition as sr
 
 from huzaifa import ui_server
-from huzaifa.config import LANG, TEXT_MODE
+from huzaifa.config import CONFIG, LANG, TEXT_MODE
+from huzaifa.contacts import CONTACTS_UNAVAILABLE
 from huzaifa.logsetup import print_private, redact
 from huzaifa.tts import speak
+
+# ----------------------------------------------------------------- STT P-1: markazi awaaz ki ijazat
+# Mic aur Google Speech SIRF tab, jab ye SAB sach hon (Design B); warna text-only (Design A, default):
+#   1. config "voice_cloud_consent" bilkul true ho (key na ho / koi aur value = nahi). Config sirf aap ka faisla
+#      yaad rakhta hai: har start par Huzaifa saaf batata hai ke naam ke baad ki command ki awaaz Google ko jayegi.
+#   2. config "wake_engine" "local" ho (Google par har baat bhejne wala purana tareeqa ab kabhi nahi).
+#   3. laptop wala naam-pehchan (local wake word) kamyabi se shuru hua ho (set_wake_ready).
+#   4. contacts dastyab hon (CONTACTS_UNAVAILABLE = strict privacy: rajamandi bhi isay nahi kholti).
+#   5. is session mein koi safety lock na laga ho (mic ya naam-pehchan ki ghalti: lock_voice).
+# listen() aur recognize() dono har dafa isay dekhte hain; UI ka mic button ya koi caller isay bypass nahi kar sakta.
+_voice = {"wake_ready": False, "console": False, "lock_reason": ""}
+VOICE_SAFETY_LOCK = threading.Event()  # set = is session mein awaaz band (sirf restart kholta hai)
+
+
+def cloud_consent() -> bool:
+    """Aap ki saaf rajamandi (sirf bilkul True; "true" string, 1 waghaira nahi)."""
+    return CONFIG.get("voice_cloud_consent") is True
+
+
+def set_wake_ready(ready: bool):
+    """jarvis.main(): local wake word kamyabi se shuru hua (True) ya nahi."""
+    _voice["wake_ready"] = bool(ready)
+
+
+def lock_voice(reason: str):
+    """Mic / naam-pehchan ki ghalti: is session ke liye awaaz band (Google fallback kabhi nahi)."""
+    _voice["lock_reason"] = str(reason or "")[:60]
+    VOICE_SAFETY_LOCK.set()
+
+
+def voice_block_reason():
+    """Awaaz kyun band hai: "contacts" / "lock" / "consent" / "wake_engine" / "wake_model", ya None (ijazat hai)."""
+    if CONTACTS_UNAVAILABLE.is_set():
+        return "contacts"
+    if VOICE_SAFETY_LOCK.is_set():
+        return "lock"
+    if not cloud_consent():
+        return "consent"
+    if CONFIG.get("wake_engine", "local") != "local":
+        return "wake_engine"
+    if not _voice["wake_ready"]:
+        return "wake_model"
+    return None
+
+
+def voice_allowed() -> bool:
+    return voice_block_reason() is None
+
+
+def set_console_input(on: bool):
+    """Interface nahi aur awaaz band: commands aur haan/nahi console mein likh kar (mic nahi)."""
+    _voice["console"] = bool(on)
+
+
+def typed_console() -> bool:
+    """Console se likhna (text mode, ya awaaz band aur interface nahi)?"""
+    return TEXT_MODE or _voice["console"]
 
 # ----------------------------------------------------------------- sunna (Google)
 GOOGLE_TIMEOUT = 12  # Google ka jawab itne second mein na aaye to chhor do (pehle be-had intezar tha)
@@ -60,6 +120,8 @@ def _internet_ok():
 
 
 def recognize(audio: sr.AudioData) -> str:
+    if not voice_allowed():  # STT P-1: ijazat ke baghair Google ko koi awaaz nahi (wohi "" jo "kuch nahi suna" hai)
+        return ""
     try:
         text = recognizer.recognize_google(audio, language=LANG, endpoint=GOOGLE_SPEECH_ENDPOINT)
     except sr.UnknownValueError:
@@ -82,12 +144,17 @@ def recognize(audio: sr.AudioData) -> str:
 
 def listen(phrase_limit: int = 10, timeout=None, ui_state: str = "listening") -> str:
     """timeout: itne second tak koi awaaz shuru na ho to "" (None = be-had intezar, pehle jaisa).
-    ui_state: interface par kaunsi haalat dikhe (main loop naam ke intezar mein "idle" deta hai)."""
-    if TEXT_MODE:
+    ui_state: interface par kaunsi haalat dikhe (main loop naam ke intezar mein "idle" deta hai).
+    STT P-1: text mode / console mein sirf likhna. Awaaz ki ijazat na ho to mic khulta hi nahi: thora ruk kar ""
+    (bulane wala tezi se ghoomta na rahe)."""
+    if typed_console():
         try:
             return input("\nAap: ").strip()
         except EOFError:
             raise SystemExit(0)  # typing khatam: seedha band (AI se poochne ki zaroorat nahi)
+    if not voice_allowed():
+        time.sleep(0.2)
+        return ""
     ui_server.state(ui_state)
     with sr.Microphone() as source:
         try:

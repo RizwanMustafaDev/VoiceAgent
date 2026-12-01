@@ -1,8 +1,9 @@
 {
+  "voice_cloud_consent": true,
   "assistant_name": "Huzaifa",
   "wake_words": ["huzaifa", "huzefa", "huzaifah", "hozaifa", "huzayfa", "حذیفہ", "حزیفہ", "حذیفا", "ہذیفہ", "حذیفۃ"],
   "speech_language": "ur-PK",
-  "wake_engine": "google",
+  "wake_engine": "local",
   "wakeword_threshold": null,
   "city": "",
 
@@ -11,7 +12,7 @@
   "brain": "hybrid",
   "gemini_model": "gemini-3.5-flash-lite",
 
-  "confirm_before_send": true,
+  "confirm_before_send": false,
   "log_enabled": true,
   "tts_engine": "edge",
   "tts_voice": "ur-PK-AsadNeural",
@@ -26,9 +27,24 @@
   "coding_project_folder": "E:\\Online Acadmy",
   "build_folder": "E:\\Huzaifa Projects",
   "followup_seconds": 6,
+  "git_search_folders": ["E:\\"],
+  "auto_brief": true,
+  "routines": {
+    "kaam shuru": {
+      "phrases": ["kaam shuru karo", "kaam shuru karte hain", "work mode", "office mode", "کام شروع کرو"],
+      "steps": [{"action": "open_app", "app": "vs code"}, {"action": "open_app", "app": "chrome"}]
+    },
+    "raat": {
+      "phrases": ["good night", "shab bakhair", "sone ja raha hoon", "night mode", "شب بخیر"],
+      "steps": [{"action": "theme", "mode": "dark"}, {"action": "brightness", "mode": "set", "level": 30},
+                {"action": "volume", "mode": "set", "level": 20}]
+    }
+  },
   "git_projects": {
     "huzaifa": "E:\\Jarvis (1)\\jarvis",
     "online academy": "E:\\Online Acadmy",
-    "qurandesk": "E:\\Online Acadmy"
+    "qurandesk": "E:\\Online Acadmy",
+    "aban": "E:\\Abaan travels",
+    "aban travels": "E:\\Abaan travels"
   }
 }

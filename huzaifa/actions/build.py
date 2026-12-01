@@ -11,25 +11,37 @@ Hifazat:
   aur text wali extensions (.bat, .ps1, .exe, .vbs waghaira kabhi nahi), Windows ke reserved naam nahi, had mein size.
 - Bani hui cheez kabhi CHALAYI nahi jati: sirf .html browser mein khulta hai (web page ki tarah), baaqi ka folder
   Explorer mein. Python/script waghaira aap khud chalayein.
-- Request mein contact ka naam ya phone number ho to bhejne se pehle haan/nahi. Key sirf GEMINI_API_KEY env se.
+- Request niji lage (contact ka naam / number, ya markazi brain._is_private: anjaan contact, paigham, type/likh...)
+  to bhejne se pehle har dafa haan/nahi (B-1). Update par jo file Huzaifa ke likhne ke baad badli ya nayi ho, us ke
+  online jane se pehle bhi haan/nahi (B-2). Key sirf GEMINI_API_KEY env se.
 Import par koi network ya file ka kaam nahi. Dependency sirf neeche ki taraf: config, confirm, gemini_client,
 logsetup, textutil, tts, ui_server, urdu_voice. Ye module jarvis.py ko import nahi karta.
 """
 
 import datetime
+import hashlib
 import os
 import re
 import threading
 import webbrowser
 from pathlib import Path
 
+from huzaifa import cancel as _cancel  # Batch C: ROKO (sirf standard library module)
 from huzaifa import ui_server, urdu_voice
 from huzaifa.config import CONFIG, NAME
 from huzaifa.confirm import confirm
+from huzaifa.contacts import CONTACTS_UNAVAILABLE, ONLINE_AI_BLOCKED_MESSAGE  # M1 final policy
 from huzaifa.gemini_client import ask_text, gemini_key
 from huzaifa.logsetup import print_private, redact
 from huzaifa.textutil import strict_true
 from huzaifa.tts import looks_private, speak
+
+# Markazi privacy faisla (brain._is_private, wahi jo dimagh Gemini se pehle lagata hai). brain kisi action ko import
+# nahi karta, is liye circular import nahi. Na mil sake to fail-closed: har request niji maani jati hai.
+try:
+    from huzaifa.brain import is_private as _is_private  # Batch A: public naam
+except Exception:  # noqa: BLE001
+    _is_private = None
 
 MODEL = str(CONFIG.get("gemini_model") or "gemini-3.5-flash-lite")
 BUILD_ROOT = Path(str(CONFIG.get("build_folder") or (Path.home() / "Huzaifa Projects")))
@@ -58,8 +70,44 @@ OPEN: <the main file to open, e.g. index.html>
 Rules: modern, clean, good-looking, responsive design; short comments in simple English; never put real passwords, API keys or personal data; no code that deletes files, downloads or runs programs, or changes system settings. A login or signup page is front-end only, with a comment that real login needs a server.
 When current project files are given, apply the change request and return EVERY file that changed with its full new content (same paths), plus SAY/URDU/NAME/OPEN."""
 
-_last = {"folder": None}   # is session mein Huzaifa ka banaya aakhri folder (sirf memory mein)
+# Is session mein Huzaifa ka banaya aakhri folder, aur us ki har file ka hash jo Huzaifa ne khud likha (sirf memory
+# mein). Update par jo file is hash se mukhtalif ya nayi ho, us mein aap ki daali hui baat ho sakti hai (B-2).
+_last = {"folder": None, "hashes": {}}
 _lock = threading.Lock()   # ek waqt mein ek hi build
+
+
+def _text_private(*texts) -> bool:
+    """Markazi _is_private se: koi text niji lagta hai? Helper na ho ya ghalti de to True (fail-closed)."""
+    if _is_private is None:
+        return True
+    try:
+        return any(_is_private(t) for t in texts if isinstance(t, str) and t.strip())
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _digest(text: str) -> str:
+    """File ke text ka hash (line endings ek jaisi kar ke, taake Windows ki CRLF se farq na pare)."""
+    return hashlib.sha256(text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")).hexdigest()
+
+
+def _project_upload_ok(seen: dict) -> bool:
+    """Update ke liye files Gemini ko jane se pehle (B-2). Sirf wohi files jo Huzaifa ne is session mein likhin aur
+    tab se nahi badlin: koi nayi maloomat nahi, bina pooche. Koi bhi file badli ya nayi ho: hamesha haan/nahi (us mein
+    aap ka number, pata, password ya koi aur niji baat ho sakti hai; har qisam pehchanne ka dawa nahi). Jaanch mein
+    koi ghalti: sab files badli hui maano (fail-closed). File ka text kabhi print/log nahi hota."""
+    try:
+        known = _last.get("hashes") or {}
+        changed = [rel for rel, text in seen.items() if known.get(rel) != _digest(text)]
+        flagged = any(looks_private(seen[rel]) for rel in changed)
+    except Exception:  # noqa: BLE001
+        changed, flagged = list(seen) or ["?"], True
+    if not changed:
+        return True
+    note = " Un mein phone number ya contact ka naam jaisa kuch bhi hai." if flagged else ""
+    return confirm(f"Pichle project ki {len(changed)} files mere likhne ke baad badli ya nayi aayi hain, un mein aap "
+                   f"ki koi niji baat ho sakti hai.{note} Tabdeeli ke liye ye files online Google Gemini ko jayengi. "
+                   f"Bhejun?", sensitive=True)
 
 
 def _safe_rel(path: str):
@@ -130,8 +178,9 @@ def _write(folder: Path, files: dict):
     return written
 
 
-def _project_text(folder: Path) -> str:
-    """Update ke liye maujooda files (sirf hamari ijazat wali, had mein) model ko dikhane ke liye."""
+def _project_text(folder: Path, seen: dict = None) -> str:
+    """Update ke liye maujooda files (sirf hamari ijazat wali, had mein) model ko dikhane ke liye. seen (dict) diya ho
+    to us mein wohi files (rel -> text) bhar di jati hain jo is text mein shamil hain (B-2 ki jaanch ke liye)."""
     blocks, total = [], 0
     for path in sorted(folder.rglob("*")):
         if not path.is_file() or not _inside(path, folder):
@@ -147,6 +196,8 @@ def _project_text(folder: Path) -> str:
             break
         blocks.append(f"=== FILE: {rel} ===\n{text.rstrip()}\n=== END FILE ===")
         total += len(text)
+        if seen is not None:
+            seen[rel] = text
     return "\n".join(blocks)
 
 
@@ -158,7 +209,10 @@ def _ask_in_background(user_input: str, ack: str):
     worker.start()
     speak(ack)
     ui_server.state("thinking", "Bana raha hoon…")
-    worker.join(BUILD_TIMEOUT + 5)
+    # Batch C: join ki jagah har 0.2 s ROKO dekhte hue (wohi BUILD_TIMEOUT + 5 had). ROKO par request chhor di jati
+    # hai (daemon thread; us ka jawab kabhi istemal nahi hota) aur caller koi file nahi likhta.
+    if not _cancel.wait_for(worker, BUILD_TIMEOUT + 5) and _cancel.cancelled():
+        return None, "ROKO"
     return box.get("r", (None, "waqt khatam"))
 
 
@@ -172,8 +226,23 @@ def _open(folder: Path, open_rel, written: list):
     return "folder"
 
 
+def _roko() -> bool:
+    """Batch C checkpoint: ROKO aa chuka ho to batao aur True (caller aage koi qadam nahi uthata)."""
+    if not _cancel.cancelled():
+        return False
+    print("(Banana ROKO se roka gaya)")
+    _cancel.mark_stopped()  # audit: "cancelled" (sirf yahan; ROKO ke saath asal ghalti ho to "failed" hi)
+    speak("Theek hai, rok diya. Koi file nahi likhi.")
+    return True
+
+
+@_cancel.reports("build")  # Batch C: True = success; ROKO / "nahi" = cancelled; baaqi = failed
 def build_project(plan: dict, command: str):
-    """run() se: action "build". Naya project banao, ya update=true par pichla (isi session wala) badlo."""
+    """run() se: action "build". Naya project banao, ya update=true par pichla (isi session wala) badlo.
+    True sirf tab jab files likh kar khol di gayin (audit ke liye; Registry binding return nahi dekhti)."""
+    if CONTACTS_UNAVAILABLE.is_set():  # M1: haan/nahi se PEHLE: Gemini ko kuch nahi, koi file nahi
+        speak(ONLINE_AI_BLOCKED_MESSAGE)
+        return None
     task = plan.get("task")
     task = (task if isinstance(task, str) and task.strip() else command).strip()[:MAX_TASK]
     update = strict_true(plan.get("update", False))
@@ -183,8 +252,11 @@ def build_project(plan: dict, command: str):
     if not gemini_key():
         speak("Banane ke liye Gemini key chahiye, wo nahi mili.")
         return
-    if (looks_private(command) or looks_private(task)) and not confirm(
-            "Is request mein kisi ka naam ya number hai. Kya ise online bhej kar banwaun?", sensitive=True):
+    # B-1: purana jaal (contact ka naam / number) + markazi _is_private (anjaan contact, paigham, type/likh...).
+    # Niji lage to har dafa haan/nahi, Gemini request se PEHLE; "haan" ke baghair kuch nahi bheja jata.
+    if (looks_private(command) or looks_private(task) or _text_private(command, task)) and not confirm(
+            "Is request mein niji baat lag rahi hai, jaise kisi ka naam, number ya paigham. Ye kaam online Google "
+            "Gemini ko bheja jayega. Bhejun?", sensitive=True):
         speak("Theek hai, kuch nahi banaya.")
         return
     folder = _last["folder"] if update else None
@@ -194,11 +266,22 @@ def build_project(plan: dict, command: str):
         speak("Ek cheez pehle hi ban rahi hai, us ke baad boliye.")
         return
     try:
+        if _roko():  # Batch C: Gemini ko bhejne se pehle
+            return None
         if update:
-            user_input = f"Current project files:\n{_project_text(folder)}\n\nChange request: {task}"
+            seen = {}
+            project = _project_text(folder, seen)
+            if not _project_upload_ok(seen):  # B-2: badli/nayi files online jane se pehle haan/nahi
+                speak("Theek hai, kuch nahi bheja.")
+                return
+            if _roko():  # Batch C: haan ke baad, bhejne se pehle
+                return None
+            user_input = f"Current project files:\n{project}\n\nChange request: {task}"
             content, reason = _ask_in_background(user_input, "Theek hai, tabdeeli kar raha hoon.")
         else:
             content, reason = _ask_in_background(f"Build this: {task}", "Theek hai, bana raha hoon. Thora sa waqt lagega.")
+        if _roko():  # Batch C: jawab aa gaya ho tab bhi: folder banane / file likhne (destructive) se pehle
+            return None
         if not content:
             print(f"(Banane mein masla: Gemini se jawab nahi mila ({reason}))")
             speak("Abhi bana nahi saka, Gemini se jawab nahi mila. Thori der baad dobara boliye.")
@@ -218,6 +301,10 @@ def build_project(plan: dict, command: str):
         if not written:
             speak("Maaf kijiye, files likhi nahi ja sakin.")
             return
+        hashes = dict(_last.get("hashes") or {}) if update else {}
+        for rel in written:  # jo Huzaifa ne abhi khud likha (B-2: baad mein badla ho to pata chale)
+            hashes[rel] = _digest(files[rel])
+        _last["hashes"] = hashes
         _last["folder"] = folder
         where = _open(folder, open_rel, written)
     except OSError as e:
@@ -234,3 +321,4 @@ def build_project(plan: dict, command: str):
         urdu_voice.remember(say, urdu)
     speak(say, show=False)
     speak("Browser mein khol diya hai." if where == "browser" else "Folder khol diya hai.")
+    return True

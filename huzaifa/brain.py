@@ -7,8 +7,10 @@ banti hain. Koi network request import par nahi jati (sirf _ask_brain()/check_ol
 
 Shared state:
 - CHAT_HISTORY: sirf yahin ek dafa banti hai. jarvis.py (ask_brain) isi list ko import karta hai. Ye list
-  hamesha jagah par badalti hai (extend / [-2:] = []); ise kabhi nayi list se dobara assign nahi karna,
-  warna jarvis.py ke paas purani list reh jayegi.
+  hamesha jagah par badalti hai (_remember / forget_last_turn); ise kabhi nayi list se dobara assign nahi karna,
+  warna jarvis.py ke paas purani list reh jayegi. Zyada se zyada MAX_HISTORY entries (purani pehle hatti hain).
+- Ollama ki shuruat (check_ollama) background thread mein: start_ollama_init(). Haalat: idle / loading / ready /
+  failed. "ready" se pehle Ollama ko koi request nahi jati (OllamaNotReady).
 
 ask_brain() (jo dobara poochta hai) jarvis.py mein hi hai, kyunke woh plan_for_log() (aur us ke zariye
 ALLOWED_ACTIONS) istemal karta hai. Dependency sirf neeche ki taraf: config, contacts, logsetup. Ye module
@@ -17,20 +19,49 @@ jarvis.py ko import nahi karta.
 
 import json
 import re
+import threading
 
 import requests
 
 from huzaifa.config import CONFIG, MODEL, NAME, OLLAMA_URL
-from huzaifa.contacts import CONTACTS
+from huzaifa.contacts import CONTACTS, CONTACTS_UNAVAILABLE
 from huzaifa.gemini_client import ask_text, gemini_key
 from huzaifa.logsetup import print_private, redact
 from huzaifa.textutil import URDU_DIGITS
+# Batch B: Registry se listen (views sirf tool_specs ko lazy laata hai; masla ho to purani listen) — circular import nahi
+from huzaifa.agent import views as _views
 
 CHAT_HISTORY = []  # pichli chand baatein, taake follow-up sawal samajh aayen
+MAX_HISTORY = 20   # zyada se zyada itni entries (har baat 2: user + assistant, is liye jora hamesha poora)
+_last_turn = None  # aakhri _ask_brain ne jo 2 entries jori (wohi objects), ya None agar kuch nahi jora
+
+
+def _remember(user_text: str, content: str):
+    """Ek baat (user + assistant) yaad mein joro, phir sirf aakhri MAX_HISTORY rakho (purani pehle hatti hain;
+    abhi wali baat hamesha aakhir mein hai, is liye kabhi nahi hatti). Jori hui entries _last_turn mein."""
+    global _last_turn
+    turn = ({"role": "user", "content": user_text}, {"role": "assistant", "content": content})
+    CHAT_HISTORY.extend(turn)
+    del CHAT_HISTORY[:-MAX_HISTORY]
+    _last_turn = turn
+
+
+def forget_last_turn():
+    """Sirf wohi entries hatao jo pichle _ask_brain ne waqai jori thin (pehchan object se, jagah se nahi). Us ne
+    kuch nahi jora tha (maslan jawab samajh nahi aaya) to kuch nahi hatta: pichli sahi baat kabhi nahi mitti."""
+    global _last_turn
+    for entry in _last_turn or ():
+        for i in range(len(CHAT_HISTORY) - 1, -1, -1):
+            if CHAT_HISTORY[i] is entry:
+                del CHAT_HISTORY[i]
+                break
+    _last_turn = None
 
 
 # ----------------------------------------------------------------- dimagh (Ollama)
-SYSTEM_PROMPT = """You are {name}, a voice assistant that controls a Windows laptop.
+# Batch B: purana (haath se likha) prompt. Asal SYSTEM_PROMPT neeche views.system_prompt se banta hai: "Possible actions"
+# wala hissa Registry ki prompt lines se, sirf jab woh is ke byte ba byte barabar ho (warna yahi purana prompt).
+_LEGACY_SYSTEM_PROMPT = """You are {name}, a voice assistant that controls a Windows laptop.
 The user speaks Urdu, Roman Urdu or English. Understand the command and reply ONLY with one JSON object.
 
 Possible actions and their fields:
@@ -54,7 +85,10 @@ Possible actions and their fields:
 - {{"action":"window","mode":"show_desktop|switch|minimize|maximize|task_view"}}
 - {{"action":"close_app","app":"<app name in English, e.g. chrome, notepad, word, whatsapp>"}}   (band karo an APP, not the laptop)
 - {{"action":"theme","mode":"dark|light"}}   (Windows dark mode / light mode)
-- {{"action":"git_push","project":"<project name the user said, e.g. huzaifa, online academy; empty if not said>","message":"<commit message if the user said one, else empty>"}}   (push / upload code to GitHub)
+- {{"action":"git_push","project":"<project name the user said, e.g. huzaifa, online academy; empty if not said>","message":"<commit message if the user said one, else empty>"}}   (push / upload code to GitHub; project can be ANY folder/project name the user says, e.g. pos, labourly job board, pak ev)
+- {{"action":"deploy","project":"<project name>","new":false}}   (put code LIVE on the server / website: "… live karo", "… deploy karo", "website par daal do". new=true ONLY when the user says it is a NEW project going live for the first time)
+- {{"action":"git_projects"}}   (list the code projects that can be pushed: "projects ki list dikhao", "kaun kaun se projects hain")
+- {{"action":"relay"}}   (send Claude Code's latest report to the ChatGPT chat open in the browser and bring back its next prompt: "report chatgpt ko bhejo", "chatgpt se agla prompt lao")
 - {{"action":"screen_ask","question":"<the question about what is on screen>"}}   ("screen par kya hai", "ye error kya hai", "screen dekh kar batao", "is page ka khulasa")
 - {{"action":"screen_task","task":"<the multi-step task, clear, in English>"}}   (do something INSIDE an open app/website by looking at the screen and clicking/typing, usually when the user says "screen dekh kar ... karo"; never for things another action can do directly)
 - {{"action":"recall","query":"<the user's question>"}}   (questions about the user's OWN life or things they told you before: "meri chabi kahan hai", "mera naam kya hai", "mujhe kya pasand hai", "kya yaad hai")
@@ -62,6 +96,8 @@ Possible actions and their fields:
 - {{"action":"forget","query":"<what to forget>","all":false}}   ("... bhool jao"; all=true for "sab kuch bhool jao")
 - {{"action":"reminder","text":"<what to remind, Roman Urdu>","minutes":<number if user said X minute/ghante baad>,"at":"<HH:MM 24-hour if user said a clock time>","fixed":<true if user said subah/dopahar/shaam/raat/am/pm>}}
 - {{"action":"weather","city":"<city name, or empty if not said>"}}
+- {{"action":"brief"}}   (the day's summary: time, date, weather, next namaz, today's reminders: "good morning", "aaj ka khulasa", "aaj ka din kaisa hai", "agli namaz kab hai")
+- {{"action":"routine","name":"<routine name the user said>"}}   (run a saved routine: "kaam shuru wali routine chalao", "raat wali routine")
 - {{"action":"build","task":"<what to build, clear and complete, in English>","update":false}}   (make something NEW: a page, website, app, game, calculator, form, script. update=true when the user wants to change the thing just built: "is mein ... daal do", "is ka rang badlo")
 - {{"action":"coding_task","task":"<clear task for the coding agent, in English>"}}   (ONLY for work inside the user's existing project: "project mein", "coding agent", "aider")
 - {{"action":"type_text","text":"<text to type where the cursor is>"}}
@@ -91,6 +127,10 @@ Examples (user -> JSON):
 - "aaj dollar ka rate kya hai" -> {{"action":"ask","question":"aaj Pakistan mein dollar ka rate kya hai","web":true,"reply":"Theek hai."}}
 - "google par cricket score kholo" -> {{"action":"google_search","query":"cricket score","reply":"Theek hai."}}
 - "mera huzaifa ka code push kar do" -> {{"action":"git_push","project":"huzaifa","message":"","reply":"Theek hai."}}
+- "pak ev ka code push karo" -> {{"action":"git_push","project":"pak ev","message":"","reply":"Theek hai."}}
+- "aban travels ka naya code live kar do" -> {{"action":"deploy","project":"aban travels","new":false,"reply":"Theek hai."}}
+- "pak ev naya project hai, isay live karo" -> {{"action":"deploy","project":"pak ev","new":true,"reply":"Theek hai."}}
+- "projects ki list dikhao" -> {{"action":"git_projects","reply":"Theek hai."}}
 - "online academy ka code github par daal do" -> {{"action":"git_push","project":"online academy","message":"","reply":"Theek hai."}}
 - "screen par ye error kya hai" -> {{"action":"screen_ask","question":"ye error kya hai aur kaise theek hoga","reply":"Theek hai."}}
 - "screen dekh kar youtube par naat search karo" -> {{"action":"screen_task","task":"in the open browser, search YouTube for naat","reply":"Theek hai."}}
@@ -111,6 +151,9 @@ Examples (user -> JSON):
 - "ek calculator app bana kar do" -> {{"action":"build","task":"a calculator web app","update":false,"reply":"Theek hai."}}
 - "is mein dark mode bhi daal do" -> {{"action":"build","task":"add a dark mode toggle","update":true,"reply":"Theek hai."}}
 - "coding agent se kaho project mein login ka bug theek kare" -> {{"action":"coding_task","task":"fix the login bug","reply":"Theek hai."}}
+- "aaj ka khulasa batao" / "good morning huzaifa" -> {{"action":"brief","reply":"Theek hai."}}
+- "agli namaz kab hai" -> {{"action":"brief","reply":"Theek hai."}}
+- "raat wali routine chalao" -> {{"action":"routine","name":"raat","reply":"Theek hai."}}
 - "kaise ho" -> {{"action":"chat","reply":"Main theek hoon, shukriya! Aap bataiye kya karna hai?"}}
 - "kal subah 8 baje yaad dilana meeting hai" -> {{"action":"reminder","text":"meeting hai","at":"08:00","fixed":true,"reply":"Theek hai."}}
 
@@ -120,15 +163,18 @@ Rules:
 - "<app> band karo" (chrome, notepad, word...) means close_app. Only "laptop/computer band karo" means power shutdown.
 - "youtube" / "یوٹیوب" / "یوتوب" means the youtube action (never media, never open_website), EXCEPT a question about youtube (kaise / kya / pata karo) is ask. "agla gaana" / "pichla gaana" / "gaana roko" mean media.
 - For reminder, "text" must keep the full thing to remember (all words after "yaad dilana" / before it).
+- "aaj ka khulasa" / "din ka khulasa" means brief; "screen / page / is ka khulasa" means screen_ask.
 - Every JSON must also have "reply": a SHORT confirmation in Roman Urdu (Latin letters only), e.g. "Theek hai, WhatsApp khol raha hoon."
 - For whatsapp contact names, choose the closest name from this list: {contacts}
 - Keep the WhatsApp message in the same language the user wanted it in.
 - Output JSON only, nothing else."""
+SYSTEM_PROMPT = _views.system_prompt(_LEGACY_SYSTEM_PROMPT)
 
 
 # Chhota AI model kabhi kabhi ghalat kaam chun leta hai. Ye saaf alfaaz mil jayen to
 # AI ko ishara de kar dobara poochte hain. Tarteeb ahem hai: pehle wala jeetta hai.
-KEYWORD_ACTIONS = [
+# Batch B: purani list; asal KEYWORD_ACTIONS neeche Registry se (keyword_rank ki tarteeb), sirf barabar hone par.
+_LEGACY_KEYWORD_ACTIONS = [
     ("reminder", ["yaad dila", "yad dila", "yaad karwa", "reminder", "alarm", "یاد دلا", "یاد کروا", "الارم"]),
     ("save_contact", ["number save", "number add", "number likh", "contact save", "contact add",
                       "number mehfooz", "نمبر سیو", "نمبر ایڈ", "نمبر محفوظ", "نمبر لکھ", "کانٹیکٹ"]),
@@ -141,6 +187,7 @@ KEYWORD_ACTIONS = [
     ("whatsapp_message", ["message", "msg", "ko bolo", "ko kaho", "ko keh do", "ko likho", "ko bata do",
                           "میسج", "میسیج", "کو بولو", "کو کہو", "کو کہہ دو", "کو لکھو", "کو بتا دو"]),
     ("whatsapp_call", ["call", "کال"]),
+    ("deploy", ["live kar", "live kr", "deploy", "لائیو کر", "ڈیپلائے"]),  # push se pehle: "push kar ke live karo"
     ("git_push", ["code push", "push kar", "push kr", "push karo", "github par daal", "github pe daal", "پش کر",
                   "پش کرو"]),
     ("brightness", ["brightness", "roshni", "روشنی", "برائٹنس"]),  # volume se pehle: "screen ki roshni"
@@ -155,6 +202,7 @@ KEYWORD_ACTIONS = [
     # Aakhir mein: "ali ko youtube ka link message karo" message rahe, "youtube ki awaaz barhao" volume rahe
     ("youtube", ["youtube", "you tube", "یوٹیوب", "یو ٹیوب", "یوتوب"]),
 ]
+KEYWORD_ACTIONS = _views.keyword_actions(_LEGACY_KEYWORD_ACTIONS)
 
 
 def expected_action(command: str):
@@ -169,16 +217,22 @@ class BrainResponseError(Exception):
     """Ollama ka jawab adhoora ya ghalat: is par koi kaam nahi chalana."""
 
 
+class OllamaNotReady(Exception):
+    """Ollama abhi tayyar nahi (args[0]: "loading" / "failed" / "idle"): koi request nahi bheji gayi."""
+
+
 # ----------------------------------------------------------------- Gemini (cloud, tez) + hybrid privacy
-# config.json "brain": "hybrid" (default; key ho to), "gemini" ya "ollama". Hybrid: niji commands (message, call,
-# contact, reminder, type/likh, contact ka naam ya phone number) laptop ke Ollama par; baaqi Gemini par.
+# config.json "brain": "hybrid" (default; key ho to), "gemini" ya "ollama". Hybrid aur gemini dono: niji commands
+# (message, call, contact, reminder, type/likh, contact ka naam ya phone number) HAMESHA laptop ke Ollama par; baaqi
+# Gemini par. (2026-11-30 se "gemini" mode bhi privacy ki jaanch nahi chhorta.)
 # Gemini ko kabhi nahi bheja jata: contacts ki list, CHAT_HISTORY (pichli baatein). Key sirf GEMINI_API_KEY
 # environment variable se (kabhi config, log ya console mein nahi). Gemini na chale to chupchap Ollama.
 GEMINI_MODEL = str(CONFIG.get("gemini_model") or "gemini-3.5-flash-lite")
 GEMINI_TIMEOUT = 15
 BRAIN_MODE = str(CONFIG.get("brain") or "hybrid").lower()
-_PRIVATE_ACTIONS = {"whatsapp_message", "whatsapp_call", "save_contact", "delete_contact", "reminder",
-                    "remember", "forget"}
+_LEGACY_PRIVATE_ACTIONS = {"whatsapp_message", "whatsapp_call", "save_contact", "delete_contact", "reminder",
+                           "remember", "forget"}
+_PRIVATE_ACTIONS = _views.private_actions(_LEGACY_PRIVATE_ACTIONS)  # Batch B: Registry (LOCAL_ONLY), barabar ho to
 # "code/coding" 2026-11-28 se niji nahi: user ne "bana kar do" aur coding agent ke liye Gemini ki ijazat di.
 _PRIVATE_WORDS = re.compile(r"(?<!\w)(type|likh\w*|ٹائپ|لکھ\w*)(?!\w)")
 _TYPE_WORDS = re.compile(r"(?<!\w)(type|ٹائپ)(?!\w)")
@@ -188,6 +242,50 @@ _QUESTION_WORDS = re.compile(r"(?<!\w)(kaise|kaisay|kese|kesy|kaisy|kya hai|kia 
                              r"samjhao|sikhao|batao kaise|how|what is|why|explain|tutorial|pata karo|pta kro|"
                              r"کیسے|کیا ہے|کیوں|کس طرح|سمجھاؤ|سکھاؤ|پتا کرو)(?!\w)")
 _PHONE_LIKE = re.compile(r"\d(?:[\s,.\-]{0,3}\d){6,}")
+# Kisi aur ko paigham / call / WhatsApp / email ka irada (I-2, 2026-11-30): contact saved ho ya na ho, naam maloom
+# ho ya na ho, hamesha niji (sirf laptop ka AI). Sirf privacy ke liye: KEYWORD_ACTIONS (tarteeb aur dobara poochne
+# ka ishara) nahi badla. Usool mehdood hain (sirf kisi DOOSRE se baat ka dhancha), taake aam sawal Gemini par rahein;
+# shak ho to niji (zyada se zyada command laptop ke AI par jati hai, koi data bahar nahi).
+_TELL = (r"(?:kaho|kahen|kahein|kehna|keh\s*do|keh\s*dena|kah\s*do|kehdo|kahdo|bolo|bol\s*do|bolna|bol\s*dena|"
+         r"batao|bata\s*do|bata\s*dena|batana|batado|batadena)")
+_TELL_UR = r"(?:کہو|کہیں|کہنا|کہہ\s*دو|کہہ\s*دینا|بولو|بول\s*دو|بولنا|بتاؤ|بتا\s*دو|بتا\s*دینا|بتانا)"
+_PERSON = (r"(?:dost|bhai|bhaiya|behan|behen|baji|ammi|ami|amma|abbu|abu|abba|walid|walida|biwi|bivi|wife|husband|"
+           r"shohar|beta|beti|chacha|chachi|mamu|mamoon|khala|phupho|phuppo|nana|nani|dada|dadi|bhabhi|cousin|boss|"
+           r"sir|madam|teacher|ustad|colleague|family|yaar)")
+_COMM_INTENT = re.compile(
+    # "ahmed se kaho / se keh do" (mujh se, zor se, phir se, dobara se nahi)
+    r"(?<!mujh\s)(?<!ham\s)(?<!hum\s)(?<!zor\s)(?<!phir\s)(?<!dobara\s)(?<!\w)se\s+" + _TELL + r"(?!\w)"
+    # "ammi ko kehna / ko bata dena / ko batao" (mujh ko nahi)
+    r"|(?<!mujh\s)(?<!ham\s)(?<!hum\s)(?<!\w)ko\s+" + _TELL + r"(?!\w)"
+    # "usay bata do", "unhein keh do", "usko call karo"
+    r"|(?<!\w)(?:usay|usey|use|usse|unhein|unhen|unhe|unko|usko|us\s+ko|un\s+ko)\s+(?:" + _TELL +
+    r"|message\w*|msg|call\w*|phone\w*|whats\s*app\w*)(?!\w)"
+    # "whatsapp kar do / whatsapp par bhej do / whatsapp bhejo" (whatsapp kholo / band karo nahi)
+    r"|(?<!\w)whats\s*app\s+(?:(?:par|pe|pr|per|mein|me)\s+)?(?:kar\w*|kr\w*|bhej\w*|send\w*|bata\w*|bol\w*|"
+    r"keh\w*|kah\w*|likh\w*|message\w*|msg|call\w*|text\w*)(?!\w)"
+    # "phone karo / phone lagao / phone milao"
+    r"|(?<!\w)(?:phone|fone|fon)\s+(?:kar\w*|kr\w*|laga\w*|mila\w*)(?!\w)"
+    # "email kar do / mail bhejo / sms karo / text bhejo"
+    r"|(?<!\w)(?:e-?mail|mail|sms|text)\s+(?:kar\w*|kr\w*|bhej\w*|send\w*)(?!\w)"
+    # "ali ko ye link bhej do" (ko ke baad 5 alfaaz tak; mujh ko nahi)
+    r"|(?<!mujh\s)(?<!ham\s)(?<!hum\s)(?<!\w)ko\s+(?:\S+\s+){0,5}?(?:bhej\w*|send\w*|forward\w*)(?!\w)"
+    # "meri taraf se keh do"
+    r"|(?<!\w)(?:meri|hamari)\s+taraf\s+se(?!\w)"
+    # "mere dost ko", "meri behan se"
+    r"|(?<!\w)(?:mere|meri|mera|hamare|hamari|apne|apni)\s+" + _PERSON + r"\w*\s+(?:ko|se)(?!\w)"
+    # English: "tell him", "text my brother", "send her a message"
+    r"|(?<!\w)(?:tell|text|inform|ping)\s+(?:him|her|them|my\s+\w+)(?!\w)"
+    r"|(?<!\w)send\s+(?:him|her|them|my\s+\w+|a\s+message|an?\s+e-?mail|a\s+text|whats\s*app)(?!\w)"
+    # Urdu likhai: "سے کہو", "کو بتانا", "اسے بتا دو", "واٹس ایپ کر دو", "فون کرو", "میری طرف سے", "کو ... بھیج دو"
+    r"|(?<!مجھ\s)(?<!\w)سے\s+" + _TELL_UR + r"(?!\w)"
+    r"|(?<!مجھ\s)(?<!\w)کو\s+" + _TELL_UR + r"(?!\w)"
+    r"|(?<!\w)(?:اسے|انہیں|انھیں|اس\s+کو|ان\s+کو)\s+(?:بتا\w*|کہہ\w*|کہو|بول\w*|میسج\w*|کال\w*|فون\w*)(?!\w)"
+    r"|(?<!\w)(?:واٹس|وٹس)\s*(?:ایپ|اپ)\s+(?:(?:پر|پہ|میں)\s+)?(?:کر\w*|بھیج\w*|بتا\w*|بول\w*|کہہ\w*|لکھ\w*|"
+    r"میسج\w*|کال\w*)(?!\w)"
+    r"|(?<!\w)فون\s+(?:کر\w*|لگا\w*|ملا\w*)(?!\w)"
+    r"|(?<!\w)(?:میری|ہماری)\s+طرف\s+سے(?!\w)"
+    r"|(?<!مجھ\s)(?<!\w)کو\s+(?:\S+\s+){0,5}?(?:بھیج\w*)(?!\w)"
+)
 _gemini_failures = 0
 
 
@@ -203,10 +301,18 @@ def brain_label() -> str:
     return "Gemini + Ollama (hybrid)"
 
 
-def _is_private(command: str) -> bool:
-    """Hybrid ke liye: is command mein niji baat ho sakti hai? Shak ho to True (laptop par hi rahe)."""
+def is_private(command: str) -> bool:
+    """Hybrid ke liye: is command mein niji baat ho sakti hai? Shak ho to True (laptop par hi rahe).
+    Public helper (Batch A): ask, build, screen, coding aur tts isi ko istemal karte hain.
+    M1: contacts ki list maloom na ho (load nahi hui / storage ki ghalti) to HAR command niji: kisi shakhs ka naam
+    pehchana nahi ja sakta, is liye command sirf laptop ke AI par, aur ask/build/screen/coding apni haan/nahi poochte
+    hain. Ye jaanch sab se pehle, taake koi doosra raasta isay bypass na kare."""
+    if CONTACTS_UNAVAILABLE.is_set():
+        return True
     low = command.lower()
     if expected_action(low) in _PRIVATE_ACTIONS or _TYPE_WORDS.search(low):
+        return True
+    if _COMM_INTENT.search(low):  # kisi ko paigham/call/WhatsApp/email ka irada: contact saved na ho tab bhi niji
         return True
     if _PRIVATE_WORDS.search(low) and not _QUESTION_WORDS.search(low):
         return True
@@ -216,10 +322,15 @@ def _is_private(command: str) -> bool:
     return bool(_PHONE_LIKE.search(low.translate(URDU_DIGITS)))
 
 
+_is_private = is_private  # purana naam (isi module ke andar aur purane references ke liye); bahar public is_private
+
+
 def _use_gemini(command: str) -> bool:
+    """Gemini se poochna hai? Niji command HAR mode mein (hybrid aur gemini dono) sirf laptop ke AI par: privacy ki
+    jaanch Gemini request se pehle hamesha. "gemini" mode ka matlab: aam commands Gemini par (pehle jaisa)."""
     if BRAIN_MODE == "ollama" or not _gemini_key():
         return False
-    return BRAIN_MODE == "gemini" or not _is_private(command)
+    return not _is_private(command)
 
 
 def _json_from_text(content: str):
@@ -251,18 +362,23 @@ def _ask_gemini(command: str):
 
 
 def _ask_brain(command: str, remember_as: str = None) -> dict:
-    global _gemini_failures
+    global _gemini_failures, _last_turn
+    _last_turn = None  # is koshish ne abhi kuch nahi jora (forget_last_turn pichli baat na mitaye)
     if _use_gemini(command):
         plan, content = _ask_gemini(command)
         if plan is not None:
             _gemini_failures = 0
-            # Yaad sirf laptop par (Ollama ko jati hai, Gemini ko kabhi nahi); ask_brain ki [-2:] safai bhi sahi rahe
-            CHAT_HISTORY.extend([{"role": "user", "content": remember_as or command},
-                                 {"role": "assistant", "content": content}])
+            # Yaad sirf laptop par (Ollama ko jati hai, Gemini ko kabhi nahi); ask_brain ki safai bhi sahi rahe
+            _remember(remember_as or command, content)
             return plan
         _gemini_failures += 1
         if _gemini_failures == 1 or _gemini_failures % 10 == 0:  # har command par spam nahi
             print(f"(Gemini se jawab nahi mila ({content}), laptop wale AI (Ollama) se pooch raha hoon)")
+    state = ollama_state()
+    if state != "ready":  # tayyar hone se pehle Ollama ko koi request nahi
+        if state in ("idle", "failed"):
+            start_ollama_init()  # dobara jaanch (ek waqt mein sirf ek thread)
+        raise OllamaNotReady(state)
     payload = {
         "model": MODEL,
         "stream": False,
@@ -296,8 +412,7 @@ def _ask_brain(command: str, remember_as: str = None) -> dict:
         print_private(f"(AI ka jawab samajh nahi aaya, koi kaam nahi kiya: {content[:200]})",
                       f"(AI ka jawab samajh nahi aaya, koi kaam nahi kiya: {redact(content)})")
         return {"action": "chat", "reply": "Maaf kijiye, main samajh nahi saka. Dobara boliye."}
-    CHAT_HISTORY.extend([{"role": "user", "content": remember_as or command},
-                         {"role": "assistant", "content": content}])
+    _remember(remember_as or command, content)
     return plan
 
 
@@ -337,3 +452,44 @@ def check_ollama() -> bool:
     except requests.RequestException:
         pass
     return True
+
+
+# ----------------------------------------------------------------- Ollama ki shuruat (background)
+# check_ollama() model load karte hue 180 s tak le sakta hai: ab Huzaifa ka shuru hona us ka intezar nahi karta.
+# Ek waqt mein sirf EK jaanch wala thread (lock ke saath). _ask_brain "ready" se pehle Ollama ko kuch nahi bhejta.
+_ollama_lock = threading.Lock()
+_ollama_state = "idle"   # idle (abhi shuru nahi) | loading | ready | failed
+
+
+def ollama_state() -> str:
+    return _ollama_state
+
+
+def start_ollama_init() -> bool:
+    """check_ollama() background thread mein. Pehle se loading ya ready ho to kuch nahi (False)."""
+    global _ollama_state
+    with _ollama_lock:
+        if _ollama_state in ("loading", "ready"):
+            return False
+        _ollama_state = "loading"
+    try:
+        threading.Thread(target=_ollama_init_worker, daemon=True, name="ollama-init").start()
+    except RuntimeError as e:  # thread na ban saka: "failed", taake agli dafa phir koshish ho
+        print(f"(Ollama ki jaanch shuru nahi ho saki: {e})")
+        with _ollama_lock:
+            _ollama_state = "failed"
+        return False
+    return True
+
+
+def _ollama_init_worker():
+    """check_ollama() ke apne timeouts hain (5 s list, 180 s model load). Koi bhi ghalti = "failed"."""
+    global _ollama_state
+    try:
+        ok = check_ollama()
+    except Exception as e:  # check_ollama ke bahar ki koi anjaani ghalti: thread chupchap na mare
+        print(f"(Ollama ki jaanch mein masla: {type(e).__name__})")
+        ok = False
+    with _ollama_lock:
+        _ollama_state = "ready" if ok else "failed"
+    print("(Laptop wala AI (Ollama) tayyar hai)" if ok else "(Laptop wala AI (Ollama) abhi tayyar nahi)")

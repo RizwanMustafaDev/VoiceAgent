@@ -17,12 +17,12 @@ jarvis.py), aur ye jarvis.py ko import nahi karta.
 
 import datetime
 import json
-import os
 import re
 import threading
 import time
 import traceback
 
+from huzaifa import secure_storage as _secure  # Batch D: DPAPI (sirf standard library module)
 from huzaifa.config import BASE
 from huzaifa.logsetup import print_private, redact
 from huzaifa.tts import SPEAK_LOCK, _CONFIRMING, _speak, speak
@@ -30,44 +30,64 @@ from huzaifa.tts import SPEAK_LOCK, _CONFIRMING, _speak, speak
 # ----------------------------------------------------------------- reminders
 REMINDERS_FILE = BASE / "reminders.json"
 REMINDERS_LOCK = threading.Lock()
-_corrupt_reminders_saved = set()  # kharab reminders.json ki jo copy bana chuke (dobara na banayen)
+# Kharab / na khulne wali reminders file ke jin versions ki copy bana chuke (dobara na banayen). Batch D: file ke
+# bytes ka sha256 (secure_storage.fingerprint), reminders ka text nahi.
+_corrupt_reminders_saved = set()
+_copy_fail_warned = set()  # Follow-up: copy na ban sakne ka paigham har qisam ka sirf ek dafa (sirf .add())
+
+
+def _keep_corrupt_copy(reason: str, raw) -> list:
+    """File kharab / na khuli: us ki copy alag bacha lo (taake agla save purane reminders mita na de), warning, aur
+    khaali list. Copy na bane to exception (pehle jaisa: khaali list nahi, warna agla save file mita deta).
+    Secure storage: plain mode mein reminders.kharab_<waqt>.json pehle jaisi, encrypted mode mein encrypted bytes hi."""
+    key = _secure.fingerprint("reminders", REMINDERS_FILE)
+    if key is not None and key in _corrupt_reminders_saved:  # isi kharab file ki copy pehle hi bana chuke
+        return []
+    try:
+        backup = _secure.save_corrupt_copy("reminders", REMINDERS_FILE, raw)
+    except (OSError, _secure.StorageError) as e2:
+        if type(e2).__name__ not in _copy_fail_warned:  # Follow-up: har 15 s wahi paigham nahi
+            _copy_fail_warned.add(type(e2).__name__)
+            print(f"(Reminders ki file parhi/samjhi nahi ja saki, aur us ki copy bhi nahi ban saki: "
+                  f"{type(e2).__name__})")
+        raise
+    if key is not None:
+        _corrupt_reminders_saved.add(key)
+    print(f"(Reminders ki file parhi/samjhi nahi ja saki: {reason}. Purani file ki copy yahan bacha li: "
+          f"{backup.name})")
+    return []
 
 
 def _load_reminders() -> list:
-    """reminders.json parho. File kharab ho to us ki copy alag bacha lo (taake agla save purane
-    reminders mita na de), warning do, aur khaali list se chalo."""
-    if not REMINDERS_FILE.exists():
-        return []
+    """Reminders parho (Batch D: secure storage se; plain mode mein reminders.json pehle jaisi, encrypted mode mein
+    sirf DPAPI). File na ho to khaali. Kharab ho ya encrypted file na khule to _keep_corrupt_copy."""
     try:
-        raw = REMINDERS_FILE.read_text(encoding="utf-8")
+        raw = _secure.read("reminders", REMINDERS_FILE)
+    except _secure.StateError:
+        # Follow-up: blocked / recovery (state wazeh nahi, ya encrypted file gum): copy ki koshish bekaar (har 15 s
+        # wahi nakaami aur paigham). Seedha upar: caller ko pata chale; reminder_loop isay sirf ek dafa log karta hai.
+        raise
+    except _secure.StorageError as e:  # encrypted file na khuli (paigham mein data nahi)
+        return _keep_corrupt_copy(str(e), None)
     except OSError as e:
-        print(f"(reminders.json parh nahi saka: {e})")
+        print(f"(Reminders ki file parh nahi saka: {e})")
+        return []
+    if raw is None:
         return []
     try:
-        items = json.loads(raw) if raw.strip() else []
+        text = raw.decode("utf-8")
+        items = json.loads(text) if text.strip() else []
         if not isinstance(items, list):
             raise ValueError("list nahi hai")
         return items
     except (json.JSONDecodeError, ValueError) as e:
-        if raw in _corrupt_reminders_saved:  # isi kharab file ki copy pehle hi bana chuke
-            return []
-        backup = REMINDERS_FILE.with_name(f"reminders.kharab_{time.strftime('%Y%m%d_%H%M%S')}.json")
-        try:
-            backup.write_text(raw, encoding="utf-8")
-            _corrupt_reminders_saved.add(raw)
-            print(f"(reminders.json kharab hai ({e}). Purani file ki copy yahan bacha li: {backup.name})")
-        except OSError as e2:
-            # Copy na bani to khaali list mat do: warna agla save kharab (lekin shayad bachne wali) file mita dega
-            print(f"(reminders.json kharab hai aur copy bhi nahi ban saki: {e2})")
-            raise
-        return []
+        return _keep_corrupt_copy(str(e), raw)
 
 
 def _save_reminders(items: list):
-    """Pehle alag file mein likho, phir badlo: likhte waqt band ho jaye to bhi purani file sahi rahe."""
-    tmp = REMINDERS_FILE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, REMINDERS_FILE)
+    """Pehle alag (temp) file mein likho, phir badlo: likhte waqt band ho jaye to bhi purani file sahi rahe (Batch D:
+    secure storage; encrypted mode mein temp bhi encrypted, DPAPI fail = exception aur koi file nahi badalti)."""
+    _secure.write_json("reminders", REMINDERS_FILE, items, indent=2)
 
 
 def _reminder_due_time(item):
@@ -214,11 +234,22 @@ def _check_reminders():
 
 def reminder_loop():
     """Background mein har 15 second dekhta hai ke koi reminder ka waqt aa gaya ya nahi.
-    Kisi bhi ghalti par thread band nahi hota: ghalti log mein, aur 15 s baad phir koshish."""
+    Kisi bhi ghalti par thread band nahi hota: ghalti log mein, aur 15 s baad phir koshish.
+    Follow-up: wahi ghalti (qisam + paigham) lagataar aaye to sirf PEHLI dafa log + traceback; jab tak masla theek na ho
+    dobara nahi. Kamyab chakkar par ek dafa "phir theek" aur yaad saaf (agli ghalti phir log hogi). Koi reminder na
+    mitaya jata hai na badla: sirf log kam."""
+    last_error = None
     while True:
         try:
             _check_reminders()
+            if last_error is not None:
+                print("(Reminder check phir se theek chal raha hai)")
+                last_error = None
         except Exception as e:
-            print(f"(Reminder check karne mein masla: {e})")
-            traceback.print_exc()
+            signature = (type(e).__name__, str(e))
+            if signature != last_error:
+                last_error = signature
+                print(f"(Reminder check karne mein masla: {e})")
+                traceback.print_exc()
+                print("(Jab tak ye masla theek na ho, yahi ghalti dobara log nahi hogi; reminder check chalta rahega)")
         time.sleep(15)

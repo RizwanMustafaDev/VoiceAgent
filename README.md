@@ -18,8 +18,11 @@ Aap kamre mein aa kar kahen **"Huzaifa, WhatsApp kholo"** ya **"Huzaifa, Ali ko 
 - **Bana kar do:** "ek calculator app bana do", phir "is mein dark mode daal do" – files `build_folder` (`E:\Huzaifa Projects`) ke naye folder mein, browser mein khulti hain (kabhi khud nahi chalti).
 - **Laptop control:** folder/file dhoondna, Windows settings, brightness, battery, windows, app band karna, dark/light mode, sleep.
 - **Yaaddasht:** "yaad rakho ke …", "meri chabi kahan hai", "… bhool jao" – sirf laptop par (`%LOCALAPPDATA%\Huzaifa\memory.json`). Interface se ek saath kai baatein.
-- **Screen dekh kar:** "screen par ye error kya hai", "screen dekh kar YouTube par naat search karo" – har session pehli dafa ijazat (screenshot Google ko jata hai), ROKO / mouse kone mein = foran stop.
-- **Baat-cheet mode:** jawab ke baad 6 second naam ke baghair agli command (`"followup_seconds"`, 0 = band).
+- **Screen dekh kar:** "screen par ye error kya hai", "screen dekh kar YouTube par naat search karo" – screenshot Google Gemini ko jata hai, is liye ijazat (likh kar): **awaaz se aayi** screen request par har dafa; **likhi** aam request par har session mein pehli dafa, aur niji lagne wali likhi request par har dafa. ROKO / mouse kone mein = foran stop.
+- **Baat-cheet (follow-up) mode: filhaal band.** Jawab ke baad naam ke baghair khud sunna privacy ki wajah se band hai (`"followup_seconds"` ka abhi asar nahi). Awaaz mode mein har nayi command se pehle naam (laptop par pehchana jata hai) dobara lena zaroori hai. Interface mein likhi command ke liye naam ki zaroorat nahi, aur haan/nahi hamesha likh kar diya jata hai (interface ki chat mein; text mode mein console mein).
+- **Aaj ka khulasa:** din mein Huzaifa pehli dafa chale (ya "good morning" / "aaj ka khulasa" / "agli namaz kab hai" kahen) to: din, tareekh, waqt, mausam, agli namaz (bilkul offline hisaab, Karachi tareeqa + Hanafi Asr), battery kam ho to, aur aaj ke baaqi reminders (sirf offline awaaz mein). Khud wala khulasa band karna ho to `"auto_brief": false`.
+- **Routines:** ek jumla, kai kaam: "kaam shuru karo" (VS Code + Chrome), "good night" (dark mode, brightness 30, awaaz 20). Ya "raat wali routine chalao". Apni routine `config.json` ke `"routines"` mein likhein: `"phrases"` (jumle) aur `"steps"` (kaam: `open_app` sirf list wali apps, `open_folder`, `open_website` sirf https, `volume`, `brightness`, `theme`, `media`, `window`, `settings`, `youtube`, `brief`, `weather`, `battery`, `time`). Message, call, band karna, push ya deploy jaise haan/nahi wale kaam routine mein nahi chalte.
+- **ChatGPT relay:** "report chatgpt ko bhejo" kahein. Claude Code ki aakhri report (`%LOCALAPPDATA%\Huzaifa\relay\report.md`) Chrome mein khuli ChatGPT chat ko hisson mein jati hai, aur ChatGPT ka agla prompt interface mein aata hai. Do dafa "haan": bhejne se pehle, aur prompt clipboard par rakhne se pehle. Claude Code mein Ctrl+V aur Enter aap khud dabate hain. ChatGPT wala tab samne khula hona chahiye; intezar ke dauran Chrome ko samne rehne dein. ROKO se ruk jata hai.
 - **Saaf Urdu awaaz:** aam jumle Urdu likhai mein badal kar Microsoft ki Urdu awaaz, aur mp3 cache (`%LOCALAPPDATA%\Huzaifa`) – baar baar wale jumle foran.
 
 ### Misaalein (pehle "Huzaifa" kahen)
@@ -35,11 +38,11 @@ Aap kamre mein aa kar kahen **"Huzaifa, WhatsApp kholo"** ya **"Huzaifa, Ali ko 
 | Contact | "Bilal ka number save karo 0300 1234567" · "Bilal ka number hata do" |
 | Band | "band ho jao" (sirf Huzaifa band hota hai; laptop tab band hota hai jab "laptop" kahen) |
 
-- Number save karne se pehle Huzaifa number ek ek digit bol kar poochta hai. Ghalat ho to "nahi" kahen.
+- Number save karne se pehle Huzaifa number ek ek digit bol kar poochta hai. Ghalat ho to jawab mein "nahi" likh dein (haan/nahi hamesha likh kar, neeche "Zaroori baatein" dekhein).
 - Har baat aur har masla `logs\huzaifa.log` mein waqt ke sath likha jata hai. Kuch ghalat ho to ye file dekhein ya Claude ko dikhayen. Log nahi chahiye to `config.json` mein `"log_enabled": false` likh dein.
 
-- Shutdown aur restart dono se pehle "haan ya nahi" poochta hai, phir 60 second deta hai, taake aap rok saken.
-- Rokne ke liye kahen "Huzaifa, shutdown cancel karo" (ye bhi "haan ya nahi" poochta hai, saaf "haan" kahen). Ya khud rokna ho to Windows mein `Win + R` daba kar `shutdown /a` likhein aur Enter dabayen.
+- Shutdown aur restart dono se pehle "haan ya nahi" poochta hai (jawab likh kar), phir 60 second deta hai, taake aap rok saken.
+- Rokne ke liye kahen ya likhein "Huzaifa, shutdown cancel karo" (ye bhi "haan ya nahi" poochta hai: saaf "haan" likhein). Ya khud rokna ho to Windows mein `Win + R` daba kar `shutdown /a` likhein aur Enter dabayen.
 - Reminders `reminders.json` mein save hote hain, Huzaifa band ho kar dobara chale to bhi yaad rehte hain. Agar "5 baje" kahen aur subah/shaam na batayen, to jo 5 baje pehle aaye us par yaad dilata hai.
 - Mausam ke liye shehar na batayen to internet se aap ka shehar andaza lagata hai. Hamesha ek hi shehar chahiye to `config.json` mein `"city": "Lahore"` likh dein.
 
@@ -101,12 +104,17 @@ Emergency: mouse ko screen ke **upar wale baayen kone** mein le jayen, sab ruk j
 2. Diye gaye jumle parhein, phir thori der baat karein, phir khamosh rahein.
 3. Aakhir mein live test hota hai: naam lein to "✓ Naam suna!" aana chahiye.
 
-**Phir `TEST_WAKEWORD.bat` chalayen:** screen batati hai kab baat karni hai aur kab naam lena hai. Aakhir mein batata hai kitne naam pakre aur kitne ghalat trigger hue. Ghalat trigger hon to "haan" kahen: aap ki un baaton se model khud behtar ho jata hai. 2-3 dafa ye karne se kaafi farq parta hai.
+**Phir `TEST_WAKEWORD.bat` chalayen:** screen batati hai kab baat karni hai aur kab naam lena hai. Aakhir mein batata hai kitne naam pakre aur kitne ghalat trigger hue. Ghalat trigger hon to console mein "haan" likhein: aap ki un baaton se model khud behtar ho jata hai. 2-3 dafa ye karne se kaafi farq parta hai.
 
-Is ke baad Huzaifa har baat Google ko nahi bhejta, sirf naam sunne ke baad wala jumla bhejta hai. Is se internet kam lagta hai aur privacy behtar hoti hai.
-- Naam baar baar chhoot jaye: `config.json` mein `"wakeword_threshold": 0.2` likhein. Bina naam ke trigger ho: `0.5` likhein.
-- Purana tareeqa (har baat Google ko) chahiye: `"wake_engine": "google"`.
-- Naam ke baad lamba ruk jayen to Huzaifa "Ji, boliye?" poochega, phir command bolein.
+**Awaaz mode sirf aap ki rajamandi se:** default mein mic band hai aur Huzaifa sirf likhi command leta hai. Sab se aasan: interface mein **"mic on karo"** likhein. Aap ki ye likhi command hi rajamandi hai (alag haan/nahi nahi): Huzaifa "Mic on kar diya" keh kar `config.json` mein `"voice_cloud_consent": true` aur `"wake_engine": "local"` khud save kar deta hai. Kya Google/Gemini ko jata hai, ye har startup par chat ke notice mein likha hota hai (awaaz mein sirf chhota jumla). **"mic band karo"** (likh kar ya bol kar) mic foran band karta hai aur rajamandi wapas `false` kar deta hai (agli dafa bhi band); save na ho sake to Huzaifa saaf batata hai ke agli dafa awaaz dobara on ho sakti hai. Interface ka **mic button** sirf filhaal (is session ke liye) mic band/on karta hai, rajamandi nahi badalta. Mic ke liye wazeh alfaaz chahiyein ("mic", "microphone", "awaaz mode", "voice mode"); akela "voice" ya "sunna" mic ki command nahi. Hath se bhi `config.json` mein dono values set kar sakte hain. Local model sahi load hona zaroori hai. Tab naam laptop par hi pehchana jata hai, beep ke baad command bolein, aur sirf naam ke baad wali command ki awaaz Google Speech ko jati hai (naam se pehle ki koi awaaz nahi). Haan/nahi hamesha likh kar hota hai. Contacts dastyab na hon to awaaz hamesha band rehti hai.
+- **Threshold:** `"wakeword_threshold"` sirf **0.30 se 0.99** tak maana jata hai (ya `null`: model ka apna threshold). Is had se bahar, ya number ke ilawa kuch bhi ho, to local model nakaam samjha jata hai aur awaaz mode band ho jata hai (text mode).
+  - Naam baar baar chhoot jaye: threshold thora kam karein (maslan 0.05 kam), lekin 0.30 se neeche nahi.
+  - Bina naam ke trigger ho: threshold thora barhayein (maslan 0.05 zyada).
+  - Har tabdeeli ke baad `TEST_WAKEWORD.bat` se jaanch lein ke kitne naam pakre aur kitne ghalat trigger hue. Har ghalat trigger ka matlab hai ke kuch second ki awaaz Google ko gayi, is liye ghalat triggers kam rakhna zaroori hai.
+  - Model ki asal durusti aur ghalat triggers ki rate sirf `TEST_WAKEWORD.bat` jaise asal test se pata chalti hai; code ki jaanch (shapes, numbers, threshold ki had) ye saabit nahi karti.
+- `"wake_engine": "google"` (har baat Google ko) wala purana tareeqa ab band hai: is par awaaz mode nahi chalta, sirf likhi command.
+- Naam ke baad lamba ruk jayen to Huzaifa "Ji, boliye?" poochega, phir 8 second mein command bolein.
+- Huzaifa khud koi model download nahi karta. openWakeWord ki zaroori files na hon to awaaz band rehti hai.
 - Awaaz ya mic badla ho to training dobara kar lein.
 
 ## Laptop on hote hi chalna
@@ -133,7 +141,7 @@ ollama pull qwen2.5-coder:7b
 Koi aur coding agent use karna ho to `coding_agent_command` badal dein. `{task}` ki jagah aapki boli hui hidayat aa jayegi.
 
 ## Masle aur hal
-- **"Huzaifa" bolne par jawab nahi deta:** CMD mein dekhein `(Suna: ...)` mein kya likha aaya. Wohi lafz `config.json` ke `wake_words` mein add kar dein.
+- **"Huzaifa" bolne par jawab nahi deta (awaaz mode):** naam laptop par local model pehchanta hai; naam ka Google ki likhai (`Suna: ...`) mein aana zaroori nahi. Pehle shuru ka paigham aur console dekhein ke awaaz mode on hai (rajamandi, `wake_engine: local`, model sahi load). Phir `TEST_WAKEWORD.bat` se naam pakarna jaanchein, aur zaroorat ho to `wakeword_threshold` 0.30–0.99 ke andar thora kam karein (upar wala hissa dekhein). `wake_words` sirf itna kaam karte hain ke likhai mein naam aa jaye to command se pehle hata diya jaye; naam pehchanne mein in ka koi kirdar nahi.
 - **Urdu mein galat samajhta hai:** bada model lein (`qwen2.5:7b`), ya seedhe alfaaz bolein: "WhatsApp kholo", "Ali ko message karo...".
 - **Sirf English mein bolna hai:** `speech_language` ko `"en-US"` kar dein.
 - **PyAudio install nahi hota:** `pip install pipwin` phir `pipwin install pyaudio`, ya Python 3.11/3.12 use karein.
@@ -143,5 +151,10 @@ Koi aur coding agent use karna ho to `coding_agent_command` badal dein. `{task}`
 - Awaaz pehchanne ke liye Google ki free service lagti hai, is liye **internet chahiye**. AI ka dimagh (Ollama) aapke laptop par hi chalta hai.
 - Shuru hote waqt Huzaifa batata hai agar `contacts.json` mein abhi tak namoona (dummy) numbers hain ya call button ki tasveer nahi hai.
 - Huzaifa pichli 3 baatein yaad rakhta hai, is liye "aur usay ye bhi likh do" jaise follow-up bhi samajh sakta hai.
-- Message bhejne aur call se pehle ye aap se **"haan ya nahi"** poochta hai. Sirf saaf "haan" (jaise "haan", "haan ji", "haan bhej do", "yes") par kaam hota hai. "ji" ya "ok" akele, "nahi", koi lamba jumla, shor, ya 15 second tak jawab na dena: kaam cancel. Message bhejne se pehle ye bhi check hota hai ke samne WhatsApp hi khula hai aur message box mein wohi message likha hai, warna Enter nahi dabata. Isay band karna ho to `confirm_before_send` ko `false` kar dein, lekin ehtiyat se.
+- Message bhejne, call aur doosre niji kaamon se pehle ye aap se **"haan ya nahi"** poochta hai, aur jawab **hamesha likh kar** diya jata hai (awaaz se kaha gaya "haan" kabhi Google ko nahi jata aur maana nahi jata):
+  - Interface mein: chat ke likhne wale dabbe mein. Jawab **30 second** mein na aaye to kaam cancel.
+  - Text mode / console mein: console mein likhein. **15 second** ke baad aaya jawab cancel maana jata hai.
+  - Sirf saaf "haan" (jaise "haan", "haan ji", "haan bhej do", "yes") par kaam hota hai. "ji" ya "ok" akele, "nahi", koi lamba jumla, ya waqt par jawab na dena: kaam cancel.
+- Message bhejne se pehle ye bhi check hota hai ke samne WhatsApp hi khula hai aur message box mein wohi message likha hai, warna Enter nahi dabata.
+- `confirm_before_send: false` (abhi yahi set hai) WhatsApp message/call aur Windows search se app kholne ka sawal band karta hai, likhi aur boli dono commands par. Dhyan: awaaz ki likhai ghalat ho to message bhi ghalat ja sakta hai; sawal wapas chahiye to `true` kar dein. Awaaz se aaye halke kaam (yaad rakhna, reminder, screenshot, theme, routine, sawal) bhi seedha chalte hain; build, shutdown, push, deploy, contacts, bhulana, type karna waghaira par haan/nahi pehle jaisa lazmi hai.
 - Laptop on aur unlocked hona chahiye, aur CMD wali window khuli rehni chahiye.

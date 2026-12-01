@@ -24,8 +24,10 @@ from pathlib import Path
 
 import pyautogui
 
+from huzaifa import cancel as _cancel  # Batch C Completion Pass: audit ka nateeja (sirf standard library module)
 from huzaifa import ui_server
 from huzaifa.actions.system import _volume_level
+from huzaifa.common import PowerStatus
 from huzaifa.config import CONFIG, NAME
 from huzaifa.confirm import confirm
 from huzaifa.logsetup import print_private, redact
@@ -220,14 +222,9 @@ def brightness(mode: str, level=None):
 
 
 # ----------------------------------------------------------------- battery
-class _PowerStatus(ctypes.Structure):
-    _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
-                ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
-                ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
-
-
+# PowerStatus (SYSTEM_POWER_STATUS) ab huzaifa/common.py mein (routine bhi istemal karta hai).
 def battery():
-    s = _PowerStatus()
+    s = PowerStatus()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)) or s.BatteryFlag == 128 \
             or s.BatteryLifePercent == 255:
         speak("Battery ki maloomat nahi mil saki.")
@@ -273,6 +270,7 @@ _CLOSE_ALIASES = {"google chrome": "chrome", "vscode": "vs code", "visual studio
                   "microsoft word": "word", "ms word": "word", "microsoft excel": "excel", "ms excel": "excel"}
 
 
+@_cancel.reports("close_app")  # taskkill ne kamyabi batayi = success; "nahi" = cancelled; baaqi failed
 def close_app(app: str):
     name = str(app or "").lower().strip()
     name = _CLOSE_ALIASES.get(name, name)
@@ -295,6 +293,7 @@ def close_app(app: str):
         except (OSError, subprocess.TimeoutExpired):
             pass
     speak(f"{spoken} band kar diya." if closed else f"{spoken} abhi chal hi nahi raha tha, ya band nahi hua.")
+    return closed or None  # audit: taskkill ka exit code 0
 
 
 # ----------------------------------------------------------------- dark / light mode

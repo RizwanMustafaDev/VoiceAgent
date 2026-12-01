@@ -19,16 +19,20 @@ urdu_voice. Ye module jarvis.py ko import nahi karta.
 
 import html
 import re
+import threading
 import time
 import urllib.parse
 import webbrowser
 
 import requests
 
+from huzaifa import cancel as _cancel  # Batch C: ROKO (sirf standard library module)
 from huzaifa import ui_server, urdu_voice
-from huzaifa.brain import _is_private
+from huzaifa.brain import is_private as _is_private  # Batch A: brain ka public privacy helper
+from huzaifa.common import parse_say_answer
 from huzaifa.config import CONFIG, NAME
 from huzaifa.confirm import confirm
+from huzaifa.contacts import CONTACTS_UNAVAILABLE, ONLINE_AI_BLOCKED_MESSAGE  # M1 final policy
 from huzaifa.gemini_client import ask_text, gemini_key
 from huzaifa.logsetup import print_private
 from huzaifa.textutil import strict_true
@@ -100,23 +104,7 @@ def web_search(query: str):
     return results
 
 
-def _parse(content: str):
-    """Gemini ke jawab se (bolne wala khulasa, us ki Urdu likhai ya None, tafseel)."""
-    head, sep, body = content.partition("\n---")
-    if not sep:  # format nahi mila: pehli line khulasa, sab kuch tafseel
-        head, body = content.split("\n", 1)[0], content
-    say, urdu = "", None
-    for line in head.splitlines():
-        line = line.strip().strip("*")
-        if line.upper().startswith("SAY:"):
-            say = line[4:].strip()
-        elif line.upper().startswith("URDU:"):
-            urdu = line[5:].strip() or None
-    body = body.strip().lstrip("-").strip()
-    if not say:
-        first = _TAG.sub("", head if sep else body).replace("`", "").replace("#", "").strip()
-        say = re.split(r"(?<=[.!?])\s", first, 1)[0][:200]
-    return say, urdu, body
+# Gemini ke SAY/URDU/--- jawab ka parser ab huzaifa/common.py mein (parse_say_answer; screen bhi istemal karta hai).
 
 
 def answer(question: str, web: bool):
@@ -131,7 +119,7 @@ def answer(question: str, web: bool):
     content, _reason = ask_text(MODEL, _SYSTEM.format(name=NAME), user_input, ANSWER_TIMEOUT)
     if not content:
         return None
-    say, urdu, body = _parse(content)
+    say, urdu, body = parse_say_answer(content)
     if not say:
         return None
     return say, urdu, body, links
@@ -142,8 +130,25 @@ def _open_google(question: str, why: str):
     speak(why)
 
 
+def _answer_or_stop(question: str, web: bool):
+    """answer() background mein (Batch C), har 0.2 s ROKO dekhte hue. ROKO: "stop" (request chhor di jati hai, us ka
+    jawab kabhi dikhaya/bola nahi jata). Waqt khatam ya masla: None (pehle jaisa: Google fallback)."""
+    box = {}
+    worker = threading.Thread(target=lambda: box.update(r=answer(question, web)), daemon=True, name="ask-answer")
+    worker.start()
+    _cancel.wait_for(worker, ANSWER_TIMEOUT + SEARCH_TIMEOUT + 5)
+    if _cancel.cancelled():
+        return "stop"
+    return box.get("r")
+
+
+@_cancel.reports("ask")  # Batch C: True = success; ROKO / "nahi" = cancelled; baaqi (Google fallback) = failed
 def ask_question(plan: dict, command: str):
-    """run() se: action "ask". Jawab interface mein, khulasa awaaz mein. Na ho sake to Google browser mein."""
+    """run() se: action "ask". Jawab interface mein, khulasa awaaz mein. Na ho sake to Google browser mein.
+    True sirf tab jab jawab dikha/bola gaya (audit ke liye; Registry binding return nahi dekhti)."""
+    if CONTACTS_UNAVAILABLE.is_set():  # M1: haan/nahi se PEHLE: na Gemini, na DuckDuckGo, na Google browser fallback
+        speak(ONLINE_AI_BLOCKED_MESSAGE)
+        return None
     question = plan.get("question")
     question = (question if isinstance(question, str) and question.strip() else command).strip()[:MAX_QUESTION]
     web = strict_true(plan.get("web", False))
@@ -158,8 +163,17 @@ def ask_question(plan: dict, command: str):
     if not gemini_key():
         _open_google(question, "Online jawab ke liye Gemini key nahi mili. Google par search khol diya hai.")
         return
+    if _cancel.cancelled():  # Batch C: checkpoint (online bhejne se pehle)
+        _cancel.mark_stopped()
+        speak("Theek hai, rok diya.")
+        return None
     ui_server.state("thinking", "Internet par dhoond raha hoon…" if web else "Jawab soch raha hoon…")
-    result = answer(question, web)
+    result = _answer_or_stop(question, web)
+    if result == "stop":  # Batch C: ROKO: jawab na dikhao, na bolo, na Google kholo
+        print("(Sawal ka jawab ROKO se roka gaya)")
+        _cancel.mark_stopped()
+        speak("Theek hai, rok diya.")
+        return None
     if result is None:
         print("(Gemini se jawab nahi mila, Google search browser mein khol raha hoon)")
         _open_google(question, "Abhi jawab nahi mil saka. Google par search khol diya hai.")
@@ -173,5 +187,6 @@ def ask_question(plan: dict, command: str):
     if urdu and not private and _URDU.search(urdu):
         urdu_voice.remember(say, urdu)  # awaaz ko dobara Gemini se poochna na pare (tez)
     speak(say, sensitive=private, show=False)  # chat mein upar wala poora jawab pehle hi aa gaya
-    if web and not links:  # free search nahi chala: taaza nataij ke liye Google bhi khol do
+    if web and not links and not _cancel.cancelled():  # free search nahi chala: taaza nataij ke liye Google bhi
         _open_google(question, "Taaza nataij ke liye Google bhi khol diya hai.")
+    return True

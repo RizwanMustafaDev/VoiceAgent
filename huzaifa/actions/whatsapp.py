@@ -20,9 +20,10 @@ import urllib.parse
 import pyautogui
 import pyperclip
 
+from huzaifa import cancel as _cancel  # Batch C Completion Pass: audit ka nateeja (sirf standard library module)
 from huzaifa.config import BASE, CONFIG
 from huzaifa.confirm import confirm
-from huzaifa.contacts import find_contact
+from huzaifa.contacts import CONTACTS_UNAVAILABLE, CONTACTS_UNAVAILABLE_MESSAGE, find_contact, is_assistant_name
 from huzaifa.logsetup import print_private, redact
 from huzaifa.tts import speak
 from huzaifa.winapi import _clipboard_restore, _clipboard_snapshot, foreground_window, window_rect
@@ -32,10 +33,23 @@ def whatsapp_open():
     os.startfile("whatsapp:")
 
 
+_ASSISTANT_HINT = ("ChatGPT WhatsApp contact nahi hai, is liye kuch nahi bheja. Report ChatGPT ko bhejni ho to kahein: "
+                   "report ChatGPT ko bhejo.")
+
+
+@_cancel.reports("whatsapp_message")  # Enter dabaya = unknown (delivery ki tasdeeq nahi); "nahi" = cancelled
 def whatsapp_message(contact: str, message: str):
+    if CONTACTS_UNAVAILABLE.is_set():  # M2: contacts storage ka masla (naam ghayab hone ka ghalat taassur nahi)
+        speak(CONTACTS_UNAVAILABLE_MESSAGE)
+        return
     who, number = find_contact(contact)
     if not number:
-        speak(f"{contact} ka number contacts.json mein nahi mila. Pehle wahan add kar dein.", sensitive=True)
+        if is_assistant_name(contact):  # R-M4: "chatgpt ko bhej do" ghalti se yahan aaya (number add karne ka mat kaho)
+            speak(_ASSISTANT_HINT)
+            return
+        # M2: plaintext contacts.json haath se badalne ka mashwara nahi (encrypted mode mein woh sirf backup hai)
+        speak(f"{contact} ka number contacts mein nahi mila. Pehle kahein: {contact} ka number save karo.",
+              sensitive=True)
         return
     if not message:
         speak("Message kya bhejna hai, ye samajh nahi aaya.")
@@ -52,6 +66,8 @@ def whatsapp_message(contact: str, message: str):
         return
     if send_if_whatsapp_ready(hwnd, message):
         speak("Message bhej diya.")
+        # Audit: sahi window + sahi text par Enter dabaya, lekin message pahuncha ya nahi ye code pakka nahi karta
+        return _cancel.UNKNOWN
     else:
         speak("WhatsApp ki window ya message wesa nahi tha jesa hona chahiye, is liye nahi bheja. "
               "Message box check karke khud bhej dein.")
@@ -158,10 +174,17 @@ def click_image(image_name: str, wait: float = 10, hwnd=None) -> bool:
     return False
 
 
+@_cancel.reports("whatsapp_call")  # button daba = unknown (call lagi ya nahi pata nahi); "nahi" = cancelled
 def whatsapp_call(contact: str, video: bool = False):
+    if CONTACTS_UNAVAILABLE.is_set():  # M2: contacts storage ka masla
+        speak(CONTACTS_UNAVAILABLE_MESSAGE)
+        return
     who, number = find_contact(contact)
     if not number:
-        speak(f"{contact} ka number contacts.json mein nahi mila.", sensitive=True)
+        if is_assistant_name(contact):  # R-M4
+            speak(_ASSISTANT_HINT)
+            return
+        speak(f"{contact} ka number contacts mein nahi mila.", sensitive=True)  # M2: contacts.json ka zikr nahi
         return
     kind = "video call" if video else "call"
     if not confirm(f"{who} ko {kind} karun?", setting_applies=True, sensitive=True):
@@ -216,6 +239,7 @@ def whatsapp_call(contact: str, video: bool = False):
             if not click_image(img, hwnd=hwnd):
                 if clicked:
                     speak(f"{kind} ka pehla button daba diya tha, lekin agla qadam nahi ho saka. Screen check kar lein.")
+                    return _cancel.UNKNOWN  # audit: ek button dab chuka tha, call shuru hui ho sakti hai
                 else:
                     speak(f"{kind} ka button WhatsApp mein nahi mila ya window badal gayi, is liye {kind} nahi ki. "
                           f"{who} ki chat khuli hai, chahen to button khud daba dein.", sensitive=True)
@@ -225,11 +249,13 @@ def whatsapp_call(contact: str, video: bool = False):
         # Click hua, lekin call waqai lagi ya nahi ye check nahi ho sakta: sach batao
         speak(f"{who} ki chat mein {kind} ka button daba diya hai. Call lagi ya nahi, screen par dekh lein.",
               sensitive=True)
+        return _cancel.UNKNOWN  # audit: wahi sach (call lagi ya nahi pakka nahi)
     except Exception as e:
         print(f"(WhatsApp call mein masla: {e})")
         traceback.print_exc()
         if clicked:
             speak(f"{kind} ka button dabne ke baad masla aaya. Screen check kar lein.")
+            return _cancel.UNKNOWN  # audit: button dab chuka tha (failed kehna call ko chhupa sakta tha)
         else:
             speak(f"Masla aa gaya, is liye {kind} nahi ki.")
     finally:

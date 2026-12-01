@@ -4,7 +4,9 @@
   batata hai (click / likhna / key / scroll) -> Huzaifa karta hai -> agla screenshot. Zyada se zyada MAX_STEPS.
 
 Privacy: screenshot mein screen par jo kuch hai sab hota hai, aur wo Google (Gemini free tier) ko jata hai. Is liye
-har Huzaifa session mein PEHLI dafa haan/nahi; "nahi" par kuch nahi jata. Screenshot kabhi disk ya log mein nahi.
+har Huzaifa session mein PEHLI dafa haan/nahi; "nahi" par kuch nahi jata. Niji lagne wali request (markazi
+brain._is_private) par session ki ijazat kaafi nahi: HAR dafa alag haan/nahi (S-1). Tasveer se pehle Huzaifa ki apni
+window(s) chhoti, samne hon ya peeche (S-2). Screenshot kabhi disk ya log mein nahi.
 Hifazat:
 - ROKO button (interface) ya mouse screen ke kisi kone mein (pyautogui FAILSAFE): foran ruk jata hai.
 - Bhejna / mitana / khareedna / install / submit jaisa click ya Enter: pehle aap se haan/nahi.
@@ -12,27 +14,38 @@ Hifazat:
 - Keys ki tay shuda list (Delete, Alt+F4, Win+R waghaira nahi). Terminal/console mein kabhi likhna ya key nahi.
 - Likhne ki had 200 harf; Urdu ho to clipboard se paste, aur purana clipboard wapas.
 Import par koi kaam nahi. Dependency sirf neeche ki taraf: config, confirm, gemini_client, logsetup, tts, ui_server,
-urdu_voice, winapi, actions.ask (_parse), actions.system (TERMINAL_EXES). Ye module jarvis.py ko import nahi karta.
+urdu_voice, winapi, common (parse_say_answer), actions.system (TERMINAL_EXES). Ye module jarvis.py ko import nahi karta.
 """
 
 import ctypes
 import io
 import json
+import os
+import re
 import threading
 import time
 
 import pyautogui
 import pyperclip
 
+from huzaifa import cancel as _cancel  # Batch C: markazi ROKO (purane _stop ke saath; sirf standard library module)
 from huzaifa import ui_server, urdu_voice
-from huzaifa.actions.ask import _parse as parse_answer
 from huzaifa.actions.system import TERMINAL_EXES
+from huzaifa.common import parse_say_answer as parse_answer  # Batch A: pehle ask._parse
 from huzaifa.config import CONFIG, NAME
-from huzaifa.confirm import confirm
+from huzaifa.confirm import confirm, voice_command_active
+from huzaifa.contacts import CONTACTS_UNAVAILABLE, ONLINE_AI_BLOCKED_MESSAGE  # M1 final policy
 from huzaifa.gemini_client import ask_vision, gemini_key
 from huzaifa.logsetup import print_private, redact
 from huzaifa.tts import speak
-from huzaifa.winapi import _clipboard_restore, _clipboard_snapshot, _kernel32, foreground_window
+from huzaifa.winapi import _clipboard_restore, _clipboard_snapshot, _kernel32, _user32, foreground_window
+
+# Markazi privacy faisla (brain._is_private). brain kisi action ko import nahi karta (aur actions.ask pehle hi isay
+# import karta hai), is liye circular import nahi. Na mil sake to fail-closed: har request niji maani jati hai.
+try:
+    from huzaifa.brain import is_private as _is_private  # Batch A: public naam
+except Exception:  # noqa: BLE001
+    _is_private = None
 
 MODEL = str(CONFIG.get("gemini_model") or "gemini-3.5-flash-lite")
 MAX_STEPS = 10
@@ -93,20 +106,125 @@ def _allowed() -> bool:
     return True
 
 
-def _hide_own_ui():
-    """Command interface mein likhi ho to samne Huzaifa ki apni window hoti hai: tasveer se pehle use chhota karo.
-    Wapas: chhoti ki gayi window ka handle, ya None."""
-    hwnd, title, exe = foreground_window()
-    if hwnd and exe == "msedge.exe" and title.strip().startswith("Huzaifa"):
-        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 6)  # SW_MINIMIZE
+def _sensitive(*texts) -> bool:
+    """Markazi _is_private se: command / sawal / kaam niji lagta hai? Helper na ho ya ghalti de to True (fail-closed)."""
+    if _is_private is None:
+        return True
+    try:
+        return any(_is_private(t) for t in texts if isinstance(t, str) and t.strip())
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _permit(command: str, text: str, what: str) -> bool:
+    """S-1: aam request = session ki ek dafa wali ijazat (pehle jaisa). Niji lagne wali request = HAR dafa alag
+    haan/nahi (session ki ijazat kaafi nahi). "Haan" ke baghair na screen ki tasveer li jati hai na Gemini ko kuch
+    jata hai. what: kya jayega (jaise "Screen ki tasveer aur ye sawal")."""
+    private = _sensitive(command, text)
+    if not private and not voice_command_active():
+        return _allowed()  # M2: awaaz wali command (likhai ghalat ho sakti hai) par session ki ijazat kaafi nahi
+    if not gemini_key():
+        speak("Screen dekhne ke liye Gemini key chahiye, wo nahi mili.")
+        return False
+    # Sawal ki ibarat sahi wajah ke saath (niji request, ya sirf awaaz se aayi aam request); dono par har dafa likha haan
+    why = ("Is request mein niji baat lag rahi hai." if private else
+           "Ye command awaaz se aayi hai, is liye har dafa poochta hoon.")
+    if not confirm(f"{why} {what} online Google Gemini ko jayenge, aur screen par jo kuch hai wo bhi. Sirf is dafa "
+                   f"bhejun?", sensitive=True):
+        speak("Theek hai, screen ki tasveer aur ye baat kahin nahi bheji.")
+        return False
+    return True
+
+
+# S-2: Huzaifa ka interface (title "Huzaifa" se shuru, browser ki window) samne ho ya peeche, tasveer se pehle chhota.
+# Notifications ya doosri apps ka niji maal is se nahi rukta (us ka koi dawa nahi).
+_UI_BROWSERS = {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe"}
+# Interface ka title bilkul "Huzaifa" (Edge app), ya browser mein "Huzaifa - Google Chrome" jaisa. "Huzaifa Behtari…"
+# jaisi kisi aur tab (maslan ChatGPT ki chat) ko kabhi nahi (2026-11-30 ka bug: woh bhi chhoti ho jati).
+_UI_TITLE = re.compile(r"^Huzaifa(?:$|\s+[-—]\s)")
+_ENUM_PROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+
+def _window_exe(hwnd) -> str:
+    """Window ke program ka naam (jaise 'msedge.exe'), ya "" (winapi.foreground_window wala hi tareeqa)."""
+    pid = ctypes.c_ulong()
+    _user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    handle = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = ctypes.c_ulong(1024)
+        path = ctypes.create_unicode_buffer(1024)
+        if _kernel32.QueryFullProcessImageNameW(ctypes.c_void_p(handle), 0, path, ctypes.byref(size)):
+            return os.path.basename(path.value).lower()
+        return ""
+    finally:
+        _kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+def _own_windows() -> list:
+    """Huzaifa ke interface ki dikhti (chhoti nahi ki gayi) windows ke handles. Dhoondhne mein ghalti: exception."""
+    found = []
+
+    def visit(hwnd, _lparam):
+        try:
+            h = ctypes.c_void_p(hwnd)
+            if hwnd and _user32.IsWindowVisible(h) and not _user32.IsIconic(h):
+                n = _user32.GetWindowTextLengthW(h)
+                if n > 0:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    _user32.GetWindowTextW(h, buf, n + 1)
+                    if _UI_TITLE.match(buf.value.strip()) and _window_exe(hwnd) in _UI_BROWSERS:
+                        found.append(hwnd)
+        except Exception:  # noqa: BLE001 (ek window ka masla baaqi ko na roke)
+            pass
+        return True
+
+    _user32.EnumWindows(_ENUM_PROC(visit), 0)
+    return found
+
+
+def _hide_own_ui(warn: bool = True):
+    """Tasveer se pehle Huzaifa ki apni windows chhoti karo (samne wali bhi, peeche wali bhi). Wapas: [(handle,
+    wapas laane ka tareeqa)] (khaali bhi ho sakti hai). Poori tarah chhupa na sake to (warn=True par) saaf warning:
+    tasveer mein us ki chat aa sakti hai (jhoota itminan nahi)."""
+    fg, title, exe = foreground_window()
+    unsure = False
+    try:
+        windows = _own_windows()
+    except Exception:  # noqa: BLE001 (dhoondh na sake: purana tareeqa, sirf samne wali)
+        unsure = True
+        windows = [fg] if fg and exe == "msedge.exe" and _UI_TITLE.match(title.strip()) else []
+    hidden = []
+    for hwnd in windows:
+        try:
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 6)  # SW_MINIMIZE
+            # samne wali: wapas samne (SW_RESTORE); peeche wali: bina samne laaye (SW_SHOWNOACTIVATE)
+            hidden.append((hwnd, 9 if hwnd == fg else 4))
+        except Exception:  # noqa: BLE001
+            unsure = True
+    if hidden:
         time.sleep(0.5)  # neeche wali window samne aa jaye
-        return hwnd
-    return None
+        try:
+            if any(not _user32.IsIconic(ctypes.c_void_p(h)) for h, _ in hidden):
+                unsure = True
+        except Exception:  # noqa: BLE001
+            unsure = True
+    if unsure and warn:
+        print("(Screen: Huzaifa ki apni window poori tarah chhupa nahi saka; tasveer mein us ki chat aa sakti hai)")
+        speak("Dhyan dein: main apni window poori tarah chhupa nahi saka, is liye tasveer mein meri chat bhi aa "
+              "sakti hai.")
+    return hidden
 
 
-def _restore(hwnd):
-    if hwnd:
-        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 9)  # SW_RESTORE
+def _restore(hidden):
+    """_hide_own_ui ki chhoti ki gayi windows wapas. Purani shakal (akela handle) bhi chalti hai."""
+    if not hidden:
+        return
+    items = hidden if isinstance(hidden, list) else [(hidden, 9)]
+    for hwnd, show in items:
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), show)
 
 
 def _capture():
@@ -120,9 +238,13 @@ def _capture():
     return buf.getvalue(), w, h
 
 
+@_cancel.reports("screen_ask")  # Completion Pass: jawab dikha/bola = success; "nahi" = cancelled; baaqi = failed
 def screen_ask(question: str, command: str):
+    if CONTACTS_UNAVAILABLE.is_set():  # M1: ijazat / tasveer se PEHLE: screen ki tasveer Gemini ko nahi
+        speak(ONLINE_AI_BLOCKED_MESSAGE)
+        return None
     question = (question if isinstance(question, str) and question.strip() else command).strip()[:500]
-    if not _allowed():
+    if not _permit(command, question, "Screen ki tasveer aur ye sawal"):  # S-1: niji ho to har dafa haan/nahi
         return
     ui_server.state("thinking", "Screen dekh raha hoon…")
     own = _hide_own_ui()
@@ -143,6 +265,7 @@ def screen_ask(question: str, command: str):
         urdu_voice.remember(say, urdu)
     # Screen par niji baat ho sakti thi: jawab sirf offline awaaz mein
     speak(say, sensitive=True, show=False)
+    return True
 
 
 # ----------------------------------------------------------------- qadam ba qadam kaam
@@ -223,12 +346,19 @@ def _do(step: dict, w: int, h: int):
     return False, f"anjaan action {action}"
 
 
+@_cancel.reports("screen_task")  # Batch C: "done" = success; ROKO / FAILSAFE / "nahi" = cancelled; baaqi = failed
 def screen_task(task: str, command: str):
+    if CONTACTS_UNAVAILABLE.is_set():  # M1: ijazat / tasveer se PEHLE: screen ki tasveer Gemini ko nahi
+        speak(ONLINE_AI_BLOCKED_MESSAGE)
+        return None
     task = (task if isinstance(task, str) and task.strip() else command).strip()[:400]
     if not task:
         speak("Screen par kya karna hai, ye samajh nahi aaya.")
         return
-    if not _allowed():
+    # S-1: niji ho to har dafa haan/nahi (session ki ijazat kaafi nahi). Ye ek "haan" isi kaam ke saare qadmon ke liye
+    # hai: har qadam par wahi task text aur nayi tasveer jati hai, koi nayi niji baat nahi (sirf Gemini ke apne qadam).
+    if not _permit(command, task, f"Is kaam ke har qadam par (zyada se zyada {MAX_STEPS}) screen ki tasveer aur ye "
+                                  f"kaam"):
         return
     _stop.clear()
     speak("Theek hai, screen dekh kar kar raha hoon. Rokna ho to ROKO dabayein ya mouse screen ke kone mein le jayen.")
@@ -236,12 +366,15 @@ def screen_task(task: str, command: str):
     history, started = [], time.monotonic()
     try:
         for n in range(1, MAX_STEPS + 1):
-            if _stop.is_set():
+            if _stop.is_set() or _cancel.cancelled():  # Batch C: purana _stop ya markazi token
+                _cancel.mark_stopped()
                 speak("Theek hai, rok diya.")
                 return
             if time.monotonic() - started > MAX_SECONDS:
                 speak("Kaafi waqt lag gaya, is liye rok diya.")
                 return
+            if n > 1:  # S-2: beech mein aap ne interface khola ho to tasveer se pehle phir chhota (warning ek hi dafa)
+                _hide_own_ui(warn=False)
             image, w, h = _capture()
             prompt = (f"Task: {task}\nStep {n} of {MAX_STEPS}.\nPrevious steps:\n" +
                       ("\n".join(history) if history else "(none)"))
@@ -261,7 +394,7 @@ def screen_task(task: str, command: str):
             print_private(f"(Screen qadam {n}: {action} {say})", f"(Screen qadam {n}: {redact(action)})")
             if action == "done":
                 speak(say or "Kaam ho gaya.", sensitive=True)
-                return
+                return True
             if action == "fail":
                 speak(say or "Ye kaam screen se nahi ho saka.", sensitive=True)
                 return
@@ -269,7 +402,8 @@ def screen_task(task: str, command: str):
             if _is_risky(step) and not confirm(f"Ye qadam ahem hai: {say or action}. Karun?", sensitive=True):
                 speak("Theek hai, yahin rok diya.")
                 return
-            if _stop.is_set():
+            if _stop.is_set() or _cancel.cancelled():  # Batch C: purana _stop ya markazi token
+                _cancel.mark_stopped()
                 speak("Theek hai, rok diya.")
                 return
             ok, note = _do(step, w, h)
@@ -277,6 +411,7 @@ def screen_task(task: str, command: str):
             time.sleep(1.0)  # screen ko badalne ka waqt
         speak("Das qadam ho gaye lekin kaam poora nahi hua, is liye rok diya.")
     except pyautogui.FailSafeException:
+        _cancel.mark_stopped()  # sirf isi kaam ka nishan (audit: cancelled); rokne ka tareeqa wahi
         speak("Mouse kone mein gaya, is liye foran rok diya.")
     finally:
         _stop.clear()

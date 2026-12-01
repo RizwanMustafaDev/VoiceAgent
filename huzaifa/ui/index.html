@@ -76,8 +76,12 @@
   .caption { margin-top: 10px; min-height: 2.4em; max-width: 92%; text-align: center; font-size: 17px; color: var(--text); }
 
   /* ---------- chat ---------- */
-  .side { grid-area: chat; position: relative; display: flex; flex-direction: column; min-height: 0; padding: 16px 0; z-index: 2; }
-  .side h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: .25em; color: var(--muted); font-weight: 600; }
+  .side { grid-area: chat; position: relative; display: flex; flex-direction: column; min-height: 0; z-index: 2;
+    margin: 14px 0; padding: 14px 12px 12px 14px; border-radius: 16px; background: rgba(8, 16, 30, .72);
+    border: 1px solid var(--panel-edge); box-shadow: 0 12px 34px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04); }
+  .side h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding-bottom: 10px; font-size: 12px;
+    letter-spacing: .25em; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--panel-edge); }
+  .side h2::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   .chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px;
     scrollbar-width: thin; scrollbar-color: #1e3a5f transparent; }
   .msg { max-width: 88%; padding: 9px 12px; border-radius: 12px; background: var(--panel);
@@ -118,6 +122,60 @@
   .memadd textarea { width: 100%; min-height: 130px; resize: vertical; box-sizing: border-box; padding: 10px; border-radius: 8px;
     background: var(--panel); color: var(--text); border: 1px solid var(--panel-edge); font: inherit; font-size: 13px; unicode-bidi: plaintext; }
   .memadd .btn { justify-self: end; }
+
+  /* ---------- mausam card ---------- */
+  .msg.card-msg { max-width: 100%; width: 100%; padding: 0; background: none; border: 0; }
+  .msg.card-msg .who { margin: 0 0 5px 4px; }
+  .wx { --wx1: #1e3a5f; --wx2: #0b1626; --wxc: #7dd3fc; position: relative; overflow: hidden; border-radius: 16px;
+    padding: 14px 14px 11px; color: #eef4fb; background: linear-gradient(155deg, var(--wx1), var(--wx2) 78%);
+    border: 1px solid color-mix(in srgb, var(--wxc) 38%, transparent);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .07); }
+  .wx::before { content: ""; position: absolute; top: -70px; right: -60px; width: 210px; height: 210px; border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--wxc) 32%, transparent), transparent 68%); pointer-events: none; }
+  .wx[data-c="sunny"]   { --wx1: #c2410c; --wx2: #3b1606; --wxc: #fbbf24; }
+  .wx[data-c="clear"]   { --wx1: #312e81; --wx2: #0a0c22; --wxc: #a5b4fc; }
+  .wx[data-c="partly"]  { --wx1: #1d4ed8; --wx2: #0b1730; --wxc: #fcd34d; }
+  .wx[data-c="cloudy"]  { --wx1: #475569; --wx2: #0f172a; --wxc: #cbd5e1; }
+  .wx[data-c="smog"]    { --wx1: #6b5d4f; --wx2: #1a1613; --wxc: #e2c08d; }
+  .wx[data-c="fog"]     { --wx1: #52606f; --wx2: #11161f; --wxc: #e2e8f0; }
+  .wx[data-c="rain"]    { --wx1: #1e40af; --wx2: #08101f; --wxc: #60a5fa; }
+  .wx[data-c="thunder"] { --wx1: #3730a3; --wx2: #07071a; --wxc: #c4b5fd; }
+  .wx[data-c="snow"]    { --wx1: #0e7490; --wx2: #0a1a24; --wxc: #e0f2fe; }
+  .wx > * { position: relative; z-index: 1; }
+  .wx-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px;
+    letter-spacing: .16em; text-transform: uppercase; color: rgba(238, 244, 251, .72); }
+  .wx-city { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #eef4fb; letter-spacing: .14em; }
+  .wx-city svg { width: 13px; height: 13px; flex: none; }
+  .wx-main { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  .wx-ico { width: 78px; height: 78px; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .35)); }
+  .wx-ico svg { width: 100%; height: 100%; display: block; }
+  .wx-temp { font-size: 50px; font-weight: 250; line-height: .95; letter-spacing: -.03em; }
+  .wx-temp small { font-size: 20px; font-weight: 400; vertical-align: top; margin-left: 2px; color: rgba(238, 244, 251, .8); }
+  .wx-cond { margin-top: 4px; font-size: 15px; font-weight: 650; }
+  .wx-sub { font-size: 12px; color: rgba(238, 244, 251, .72); }
+  .wx-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+  .wx-stat { padding: 7px 8px; border-radius: 10px; background: rgba(0, 0, 0, .24); border: 1px solid rgba(255, 255, 255, .07); }
+  .wx-stat span { display: block; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: rgba(238, 244, 251, .6); }
+  .wx-stat b { display: block; margin-top: 2px; font-size: 13.5px; font-weight: 650; white-space: nowrap; }
+  .wx-hours { display: flex; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .09); }
+  .wx-hour { flex: 1; text-align: center; font-size: 10.5px; color: rgba(238, 244, 251, .7); }
+  .wx-hour svg { width: 28px; height: 28px; display: block; margin: 3px auto 2px; }
+  .wx-hour b { display: block; font-size: 12.5px; font-weight: 650; color: #eef4fb; }
+  .wx-hour i { display: block; font-style: normal; font-size: 9.5px; color: #93c5fd; min-height: 12px; }
+  .wx-foot { display: flex; justify-content: space-between; margin-top: 8px; font-size: 10px; color: rgba(238, 244, 251, .5); }
+  .wx svg .spin { transform-box: view-box; transform-origin: 32px 30px; animation: wxspin 24s linear infinite; }
+  .wx svg .drift { animation: wxdrift 7s ease-in-out infinite; }
+  .wx svg .drop { animation: wxdrop 1.3s linear infinite; }
+  .wx svg .flash { animation: wxflash 3.2s steps(1) infinite; }
+  .wx svg .haze { animation: wxhaze 6s ease-in-out infinite; }
+  .wx svg .twinkle { animation: wxtwinkle 2.6s ease-in-out infinite; }
+  @keyframes wxspin { to { transform: rotate(360deg); } }
+  @keyframes wxdrift { 50% { transform: translateX(3px); } }
+  @keyframes wxdrop { 0% { transform: translateY(-4px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(9px); opacity: 0; } }
+  @keyframes wxflash { 0%, 86%, 100% { opacity: 0; } 88%, 93% { opacity: 1; } }
+  @keyframes wxhaze { 50% { transform: translateX(-5px); opacity: .55; } }
+  @keyframes wxtwinkle { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .wx svg * { animation: none !important; } }
 
   /* ---------- bar ---------- */
   .bar { grid-area: bar; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--panel-edge); }
@@ -188,7 +246,7 @@
   </aside>
 
   <footer class="bar">
-    <button class="mic" id="mic" aria-label="Mic on/off"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="mic" id="mic" aria-label="Mic on/off (sirf is session ke liye)" title="Mic filhaal on/off (is session ke liye). Rajamandi wapas lene ke liye likhein: mic band karo"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <div class="input"><input id="cmd" type="text" placeholder="Command likhein… (jaise: youtube kholo)" autocomplete="off" dir="auto"><button class="btn" id="send">BHEJO</button></div>
     <button class="btn stop" id="stop">ROKO</button>
   </footer>
@@ -232,7 +290,72 @@ function addCode(m, code) {                // ``` wala code: alag dabba + Copy b
   b.onclick = () => navigator.clipboard.writeText(pre.textContent).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200); }, () => {});
   box.append(pre, b); m.appendChild(box);
 }
-function addMessage(who, text, links) {   // who: "me" | "hz" | "sys"
+// ------------------------------------------------------------ mausam card (sirf tay shuda SVG; data textContent se)
+const WX_KINDS = ["sunny", "clear", "partly", "cloudy", "smog", "fog", "rain", "thunder", "snow"];
+const WX_CLOUD = (fill) => `<path d="M19 47h27a11 11 0 0 0 1-22 15 15 0 0 0-28.6-3.6A12.5 12.5 0 0 0 19 47z" fill="${fill}"/>`;
+const WX_SUN = (cx, cy, r, ray) => `<g class="spin"><g stroke="#fbbf24" stroke-width="3" stroke-linecap="round">${
+  [0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const t = a * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    return `<line x1="${cx + c * (r + 4)}" y1="${cy + s * (r + 4)}" x2="${cx + c * (r + 4 + ray)}" y2="${cy + s * (r + 4 + ray)}"/>`; }).join("")
+  }</g></g><circle cx="${cx}" cy="${cy}" r="${r}" fill="#fcd34d"/><circle cx="${cx}" cy="${cy}" r="${r - 3}" fill="#fde68a" opacity=".55"/>`;
+const WX_MOON = (cx, cy, s) => `<path transform="translate(${cx - 14 * s} ${cy - 14 * s}) scale(${s})" d="M21 2a13 13 0 1 0 7 22.6A15 15 0 0 1 21 2z" fill="#e0e7ff"/>`;
+function wxSvg(cond, night) {
+  const k = WX_KINDS.includes(cond) ? cond : "cloudy";
+  let g = "";
+  if (k === "sunny") g = WX_SUN(32, 30, 12, 7);
+  else if (k === "clear") g = WX_MOON(34, 30, 1.25) + `<g class="twinkle" fill="#fff"><circle cx="13" cy="15" r="1.6"/><circle cx="52" cy="12" r="1.3"/><circle cx="50" cy="44" r="1.1"/></g>`;
+  else if (k === "partly") g = (night ? WX_MOON(40, 22, .8) : WX_SUN(41, 21, 9, 5)) + `<g class="drift">${WX_CLOUD("#e8eef6")}</g>`;
+  else if (k === "cloudy") g = `<g class="drift" opacity=".55" transform="translate(9 -7) scale(.8)">${WX_CLOUD("#94a3b8")}</g><g class="drift">${WX_CLOUD("#e2e8f0")}</g>`;
+  else if (k === "rain") g = `<g>${WX_CLOUD("#cbd5e1")}</g><g stroke="#60a5fa" stroke-width="3" stroke-linecap="round">${
+    [[22, 0], [32, .4], [42, .8]].map(([x, d]) => `<line class="drop" style="animation-delay:${d}s" x1="${x}" y1="51" x2="${x - 3}" y2="58"/>`).join("")}</g>`;
+  else if (k === "thunder") g = `<g>${WX_CLOUD("#94a3b8")}</g><polygon class="flash" points="34,44 26,56 32,56 29,64 40,50 34,50 37,44" fill="#fde047"/><polygon points="34,44 26,56 32,56 29,64 40,50 34,50 37,44" fill="#facc15" opacity=".35"/>`;
+  else if (k === "snow") g = `<g>${WX_CLOUD("#e0f2fe")}</g><g fill="#fff">${[[22, 0], [32, .5], [42, 1]].map(([x, d]) =>
+    `<circle class="drop" style="animation-delay:${d}s" cx="${x}" cy="54" r="2.2"/>`).join("")}</g>`;
+  else if (k === "fog") g = `<g stroke="#e2e8f0" stroke-width="3.5" stroke-linecap="round"><line class="haze" x1="12" y1="24" x2="52" y2="24"/><line class="haze" style="animation-delay:1s" x1="8" y1="33" x2="46" y2="33"/><line class="haze" style="animation-delay:2s" x1="16" y1="42" x2="56" y2="42"/></g>`;
+  else if (k === "smog") g = (night ? WX_MOON(32, 24, .95) : `<circle cx="32" cy="24" r="11" fill="#e8b96a" opacity=".85"/>`) +
+    `<g stroke="#d6c3a5" stroke-width="3.5" stroke-linecap="round" opacity=".9"><line class="haze" x1="10" y1="36" x2="50" y2="36"/><line class="haze" style="animation-delay:1.2s" x1="16" y1="44" x2="56" y2="44"/><line class="haze" style="animation-delay:2.4s" x1="8" y1="52" x2="44" y2="52"/></g>`;
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${g}</svg>`;
+}
+function wxEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function wxNum(v) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : "–"; }
+function weatherCard(c) {
+  const cond = WX_KINDS.includes(c.cond) ? c.cond : "cloudy";
+  const card = wxEl("div", "wx"); card.dataset.c = cond;
+  const head = wxEl("div", "wx-head");
+  const city = wxEl("div", "wx-city");
+  city.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>`;
+  city.appendChild(document.createTextNode(String(c.city || "Mausam").slice(0, 40)));
+  head.append(city, wxEl("span", "", c.night ? "Raat" : "Abhi"));
+  const main = wxEl("div", "wx-main");
+  const ico = wxEl("div", "wx-ico"); ico.innerHTML = wxSvg(cond, !!c.night);
+  const info = wxEl("div");
+  const temp = wxEl("div", "wx-temp", String(wxNum(c.temp))); temp.appendChild(wxEl("small", "", "°C"));
+  info.append(temp, wxEl("div", "wx-cond", String(c.label || "").slice(0, 40)),
+              wxEl("div", "wx-sub", `Mehsoos ${wxNum(c.feels)}° · ${wxNum(c.max)}° / ${wxNum(c.min)}°`));
+  main.append(ico, info);
+  const grid = wxEl("div", "wx-grid");
+  const stat = (label, value) => { const s = wxEl("div", "wx-stat"); s.append(wxEl("span", "", label), wxEl("b", "", value)); return s; };
+  grid.append(stat("Nami", `${wxNum(c.humidity)}%`), stat("Hawa", `${wxNum(c.wind)} km/h`), stat("Baarish", `${wxNum(c.rain)}%`));
+  card.append(head, main, grid);
+  const hours = Array.isArray(c.hours) ? c.hours.slice(0, 5) : [];
+  if (hours.length) {
+    const row = wxEl("div", "wx-hours");
+    for (const h of hours) {
+      const col = wxEl("div", "wx-hour");
+      col.append(wxEl("div", "", String(h.time || "").slice(0, 8)));
+      const ic = wxEl("div"); ic.innerHTML = wxSvg(WX_KINDS.includes(h.cond) ? h.cond : "cloudy", !!h.night); col.appendChild(ic);
+      col.append(wxEl("b", "", `${wxNum(h.temp)}°`), wxEl("i", "", Number(h.rain) >= 30 ? `${wxNum(h.rain)}%` : ""));
+      row.appendChild(col);
+    }
+    card.appendChild(row);
+  }
+  const foot = wxEl("div", "wx-foot");
+  foot.append(wxEl("span", "", c.sunrise ? `Tulu ${String(c.sunrise).slice(0, 10)} · Ghuroob ${String(c.sunset || "").slice(0, 10)}` : ""),
+              wxEl("span", "", c.updated ? `${String(c.updated).slice(0, 10)} · wttr.in` : "wttr.in"));
+  card.appendChild(foot);
+  return card;
+}
+
+function addMessage(who, text, links, card) {   // who: "me" | "hz" | "sys"; card: {kind: "weather", ...} (khaas dabba)
   const chat = $("chat");
   const m = document.createElement("div");
   m.className = "msg " + who;
@@ -240,6 +363,11 @@ function addMessage(who, text, links) {   // who: "me" | "hz" | "sys"
     const w = document.createElement("span");
     w.className = "who"; w.textContent = who === "me" ? "AAP" : "HUZAIFA";
     m.appendChild(w);
+  }
+  if (who === "hz" && card && card.kind === "weather") {   // mausam: saade text ki jagah card
+    m.classList.add("card-msg");
+    m.appendChild(weatherCard(card));
+    text = "";
   }
   String(text).split("```").forEach((part, i) => {   // taaq hisse = code; sab textContent: koi HTML nahi chalta
     if (i % 2) return addCode(m, part);
@@ -364,11 +492,11 @@ const MODULES = {
     note: MEMORY_NOTE },
   skills: { t: "SKILLS", ur: "Salahiyatein", items: [
       ["WhatsApp kholna", "off"], ["Chrome / Notepad kholna", "off"], ["YouTube kholna", "off"], ["Laptop lock", "off"],
-      ["Yaaddasht (yaad rakhna / poochna / bhoolna)", "off"], ["Battery / brightness / desktop / dark mode", "off"], ["Downloads / screenshot", "off"],
-      ["Folder / file dhoondna", "ai"], ["Screen dekh kar jawab / kaam", "ai"], ["Code push (hifazati jaanch ke saath)", "ai"], ["Settings / app band karna / sleep", "ai"],
+      ["Yaaddasht (yaad rakhna / poochna / bhoolna)", "off"], ["Battery / brightness / desktop / dark mode", "off"], ["Downloads / screenshot", "off"], ["Aaj ka khulasa (mausam, namaz, reminders)", "off"], ["Routines (kaam shuru / good night)", "off"],
+      ["Folder / file dhoondna", "ai"], ["Screen dekh kar jawab / kaam", "ai"], ["Code push (hifazati jaanch ke saath)", "ai"], ["Website live karna (backup + rollback)", "ai"], ["Settings / app band karna / sleep", "ai"],
       ["WhatsApp message / call", "ai"], ["Reminder", "ai"], ["Mausam", "ai"], ["Volume / media", "ai"],
       ["Sawal ka jawab (kaise / kya hai)", "ai"], ["Internet se pata karna", "ai"], ["Bana kar dena (page, app)", "ai"],
-      ["Type karna", "ai"], ["Coding agent", "ai"]],
+      ["Type karna", "ai"], ["Coding agent", "ai"], ["ChatGPT relay (report bhejo / agla prompt lao)", "off"]],
     note: "OFFLINE = AI ke baghair foran. AI = dimagh se samajh kar (haan/nahi wali hifazat ke saath)." },
   character: { t: "CHARACTER", ur: "Shakhsiyat", items: [["Naam", "Huzaifa"], ["Awaaz", "ur-PK-AsadNeural"], ["Zubaan", "Urdu / Roman Urdu"]],
     note: "Awaaz aur andaz yahan se badla ja sakega." },
@@ -464,6 +592,14 @@ function applyInfo(update) {
     MODULES.memory.ur = m.length ? `Yaaddasht · ${i.memory.length} baatein` : "Yaaddasht";
     if (openKey === "memory") openDrawer("memory");
   }
+  if (Array.isArray(i.skills)) {   // Batch B: SKILLS Registry se; ghalat/khaali ho to upar wali static list hi rahe
+    const s = i.skills.filter((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === "string" && x[0].trim()
+      && (x[1] === "off" || x[1] === "ai")).slice(0, 80).map(([a, b]) => [a.slice(0, 120), b]);
+    if (s.length) {
+      MODULES.skills.items = s;
+      if (openKey === "skills") openDrawer("skills");
+    }
+  }
 }
 function connectLive() {
   let lostShown = false;
@@ -473,7 +609,7 @@ function connectLive() {
     lostShown = false;
     if (ev.type === "reset") $("chat").replaceChildren();
     else if (ev.type === "state") setState(ev.state, ev.caption);
-    else if (ev.type === "message") addMessage(ev.who === "me" || ev.who === "hz" ? ev.who : "sys", ev.text || "", ev.links);
+    else if (ev.type === "message") addMessage(ev.who === "me" || ev.who === "hz" ? ev.who : "sys", ev.text || "", ev.links, ev.card);
     else if (ev.type === "heard") setCaption(ev.text || "");
     else if (ev.type === "info") applyInfo(ev);
   };
@@ -483,13 +619,13 @@ function connectLive() {
   };
 }
 
-function demoReply(user, reply) {
+function demoReply(user, reply, card) {
   clearTimeout(demoTimer);
   setState("listening", "");
   demoTimer = setTimeout(() => {
     addMessage("me", user); setState("thinking", "");
     demoTimer = setTimeout(() => {
-      addMessage("hz", reply); setState("speaking", reply);
+      addMessage("hz", reply, null, card); setState("speaking", reply);
       demoTimer = setTimeout(() => setState(micOn ? "idle" : "muted", ""), 2600);
     }, 700);
   }, 1300);
@@ -506,7 +642,10 @@ $("mic").addEventListener("click", () => {
   micOn = !micOn; $("mic").classList.toggle("muted", !micOn);
   if (DEMO) setState(micOn ? "idle" : "muted", "");
   else post("/control", { action: micOn ? "unmute" : "mute" });
-  toast(micOn ? "Mic on" : "Mic band");
+  // Unmute par asal haalat server batata hai (ijazat na ho to button wapas band + paigham); pehle se "Mic on" nahi
+  // M-1: button sirf is session ka mic band karta hai; rajamandi "mic band karo" likhne/kehne se wapas hoti hai
+  toast(micOn ? (DEMO ? "Mic on" : "Mic on karne ki koshish…")
+              : (DEMO ? "Mic band" : "Mic band (sirf abhi ke liye)"));
 });
 $("stop").addEventListener("click", () => {
   if (DEMO) { clearTimeout(demoTimer); setState(micOn ? "idle" : "muted", ""); toast("Demo: bolna roka gaya"); }
@@ -520,8 +659,14 @@ if (DEMO) {
     ["Huzaifa, YouTube kholo", "Theek hai, YouTube khol raha hoon."],
     ["Huzaifa, abhi kya time hai?", "Abhi shaam ke saat baj kar das minute hue hain."],
     ["Huzaifa, WhatsApp kholo", "Theek hai, WhatsApp khol raha hoon."],
+    ["Huzaifa, Multan ka mausam batao", "Multan mein abhi 24 degree hai, smog.", { kind: "weather", city: "Multan",
+      cond: "smog", night: false, label: "Smog", temp: 24, feels: 23, max: 27, min: 15, humidity: 34, wind: 4, rain: 7,
+      sunrise: "6:52 AM", sunset: "5:14 PM", updated: "3:05 PM", hours: [
+        { time: "6 PM", temp: 22, cond: "smog", night: true, rain: 7 }, { time: "9 PM", temp: 19, cond: "smog", night: true, rain: 5 },
+        { time: "12 AM", temp: 17, cond: "clear", night: true, rain: 3 }, { time: "3 AM", temp: 15, cond: "fog", night: true, rain: 4 },
+        { time: "6 AM", temp: 15, cond: "partly", night: true, rain: 30 }] }],
   ];
-  script.forEach(([u, r], i) => setTimeout(() => demoReply(u, r), 1200 + i * 6500));
+  script.forEach(([u, r, c], i) => setTimeout(() => demoReply(u, r, c), 1200 + i * 6500));
 } else {
   connectLive();
 }
